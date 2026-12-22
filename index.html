@@ -1,0 +1,1149 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>台灣 368 領土戰｜鄉鎮市區爭奪戰 v2.2.23 正式版</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://cdn.jsdelivr.net/npm/d3@7/dist/d3.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/topojson-client@3/dist/topojson-client.min.js"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;500;700;900&display=swap" rel="stylesheet" />
+  <style>
+    * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; user-select: none; }
+    html, body {
+      margin: 0; padding: 0; width: 100%; height: 100%; overflow: hidden;
+      background: radial-gradient(circle at 30% 15%, #0f1f3d 0%, #050911 72%);
+      color: #f1f5f9;
+      font-family: 'Noto Sans TC', system-ui, -apple-system, sans-serif;
+    }
+    .glass {
+      background: rgba(10, 17, 32, 0.84);
+      backdrop-filter: blur(12px);
+      -webkit-backdrop-filter: blur(12px);
+      border: 1px solid rgba(148, 163, 184, 0.22);
+      box-shadow: 0 10px 30px rgba(0, 0, 0, 0.45);
+    }
+    .tap-btn { transition: transform 0.08s ease, filter 0.12s ease; }
+    .tap-btn:active { transform: scale(0.95); }
+    .no-scrollbar::-webkit-scrollbar { display: none; }
+    .no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
+    #mapCanvas { width: 100%; height: 100%; display: block; touch-action: none; cursor: grab; }
+    #mapCanvas:active { cursor: grabbing; }
+  </style>
+</head>
+<body class="relative w-screen h-screen overflow-hidden">
+
+  <!-- 地圖畫布 -->
+  <canvas id="mapCanvas"></canvas>
+
+  <!-- 頂部 HUD -->
+  <header class="fixed top-2 left-2 right-2 z-20 flex items-start justify-between gap-2 pointer-events-none">
+    <div class="glass rounded-2xl px-3 py-2 pointer-events-auto flex flex-col gap-0.5 max-w-[74vw]">
+      <div class="flex items-center gap-2 flex-wrap">
+        <span class="font-black text-xs sm:text-sm text-white tracking-wide">台灣 368 領土戰</span>
+        <button id="btnVersionPill" class="text-[10px] px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300 border border-emerald-400/35 font-black hover:bg-emerald-500/30">
+          v2.2.23 正式版
+        </button>
+        <span id="plusBadge" class="hidden text-[10px] px-2 py-0.5 rounded-full bg-amber-500/20 text-amber-300 border border-amber-400/40 font-black">
+          v2.3.1-PLUS
+        </span>
+      </div>
+      <div class="flex flex-wrap items-center gap-x-2.5 gap-y-0.5 text-[10px] sm:text-[11px] text-slate-300">
+        <button id="btnServerQuick" class="hover:underline cursor-pointer">分流 <b id="serverLabel" class="text-sky-300">S1</b></button>
+        <span id="roomBadge" class="hidden text-amber-300 font-bold">房號 —</span>
+        <button id="btnOnlineList" class="hover:underline cursor-pointer">在線 <b id="onlineCount" class="text-emerald-300">1</b></button>
+        <span>賽季 <b id="seasonTimer" class="text-amber-300 tabular-nums">59:59</b></span>
+        <span class="hidden sm:inline">領先 <b id="leaderLabel" class="text-rose-300">—</b></span>
+      </div>
+    </div>
+
+    <div class="flex items-center gap-1.5 pointer-events-auto">
+      <a href="https://www.instagram.com/gxp_197300/" target="_blank" rel="noopener"
+        class="sm:hidden glass rounded-xl px-2.5 py-2 text-[11px] font-black text-pink-300 border border-pink-400/30">
+        IG
+      </a>
+      <button id="btnMenu" class="glass tap-btn rounded-xl px-3 py-2 text-xs font-black text-white">
+        選單 ☰
+      </button>
+    </div>
+  </header>
+
+  <!-- 電腦版左下角 IG + 作者 CT-17 -->
+  <div class="hidden sm:flex fixed bottom-3 left-3 z-20 items-center gap-2">
+    <a href="https://www.instagram.com/gxp_197300/" target="_blank" rel="noopener"
+      class="glass rounded-xl px-3 py-1.5 text-[11px] font-black text-pink-300 hover:text-pink-200 border border-pink-400/30">
+      📸 官方 IG
+    </a>
+    <span class="glass rounded-xl px-2.5 py-1.5 text-[10px] font-bold text-slate-300">
+      作者：CT-17
+    </span>
+  </div>
+
+  <!-- 右下角縮放控制 -->
+  <div class="fixed right-2.5 bottom-36 sm:bottom-28 z-20 flex flex-col gap-1.5">
+    <button id="btnZoomIn" class="glass tap-btn w-9 h-9 rounded-xl font-black text-base text-white">+</button>
+    <button id="btnZoomOut" class="glass tap-btn w-9 h-9 rounded-xl font-black text-base text-white">−</button>
+    <button id="btnZoomReset" class="glass tap-btn w-9 h-9 rounded-xl font-bold text-xs text-slate-200">⟲</button>
+  </div>
+
+  <!-- 頂部戰況跑馬燈 -->
+  <div id="tickerBar" class="hidden fixed top-16 left-1/2 -translate-x-1/2 z-20 glass rounded-full px-3.5 py-1 text-[11px] font-bold text-amber-200 max-w-[92vw] truncate pointer-events-none"></div>
+
+  <!-- 底部選中區域卡片 -->
+  <section id="selectedCard" class="hidden fixed bottom-2.5 left-1/2 -translate-x-1/2 z-20 w-[94vw] max-w-md glass rounded-3xl p-3 sm:p-4">
+    <div class="flex items-center justify-between gap-2 mb-2">
+      <div class="flex items-center gap-2 min-w-0">
+        <span id="selOwnerDot" class="w-3.5 h-3.5 rounded-full shrink-0 border border-white/50"></span>
+        <div class="min-w-0">
+          <div id="selTitle" class="font-black text-sm sm:text-base text-white truncate">—</div>
+          <div id="selOwnerName" class="text-[10px] sm:text-xs text-slate-300 truncate">歸屬：—</div>
+        </div>
+      </div>
+      <span id="selStatusTag" class="shrink-0 text-[10px] px-2 py-0.5 rounded-full bg-slate-800 text-slate-200 font-bold border border-slate-600/50">—</span>
+    </div>
+
+    <div class="mb-2.5">
+      <div class="flex justify-between text-[10px] text-slate-300 mb-1">
+        <span>防禦血量</span>
+        <b id="selHpText" class="tabular-nums text-white">100.0 / 100</b>
+      </div>
+      <div class="w-full h-2.5 rounded-full bg-slate-900 overflow-hidden border border-slate-700/60">
+        <div id="selHpBar" class="h-full bg-gradient-to-r from-emerald-400 to-sky-400 transition-all duration-150" style="width:100%"></div>
+      </div>
+    </div>
+
+    <button id="btnHit" class="tap-btn w-full py-2.5 sm:py-3 rounded-2xl font-black text-xs sm:text-sm tracking-wide shadow-lg bg-gradient-to-r from-rose-600 to-orange-500 text-white cursor-pointer">
+      ⚔️ 連點進攻扣血
+    </button>
+  </section>
+
+  <!-- 右側滑出戰術選單 -->
+  <div id="drawerOverlay" class="hidden fixed inset-0 z-40 bg-slate-950/70 backdrop-blur-sm flex justify-end">
+    <aside class="w-72 max-w-[86vw] h-full glass p-4 flex flex-col gap-2 overflow-y-auto no-scrollbar">
+      <div class="flex items-center justify-between mb-1">
+        <div>
+          <div class="font-black text-base text-white">戰術選單</div>
+          <div id="drawerVerText" class="text-[10px] text-emerald-300 font-bold">v2.2.23 正式版</div>
+        </div>
+        <button id="btnCloseDrawer" class="w-8 h-8 rounded-xl bg-slate-800 text-slate-200 font-bold">✕</button>
+      </div>
+
+      <button id="menuFaction" class="tap-btn w-full p-3 rounded-xl bg-slate-800/80 hover:bg-slate-700/80 text-left text-xs font-bold flex justify-between">
+        <span>🚩 選擇所屬陣營</span><span id="menuFactionName" class="text-sky-300">台中</span>
+      </button>
+      <button id="menuServer" class="tap-btn w-full p-3 rounded-xl bg-slate-800/80 hover:bg-slate-700/80 text-left text-xs font-bold flex justify-between">
+        <span>🌐 切換分流（S1～S9）</span><span id="menuServerName" class="text-sky-300">S1</span>
+      </button>
+      <button id="menuOnline" class="tap-btn w-full p-3 rounded-xl bg-slate-800/80 hover:bg-slate-700/80 text-left text-xs font-bold">
+        <span>👥 查看同分流在線玩家</span>
+      </button>
+      <button id="menuInvite" class="tap-btn w-full p-3 rounded-xl bg-sky-500/20 border border-sky-400/40 hover:bg-sky-500/30 text-left text-xs font-black text-sky-200">
+        <span>🔗 複製多人戰局邀請連結</span>
+      </button>
+      <button id="menuDaily" class="tap-btn w-full p-3 rounded-xl bg-slate-800/80 hover:bg-slate-700/80 text-left text-xs font-bold flex justify-between">
+        <span>🎁 每日登入（24HR 同步）</span><span id="menuDailyBadge" class="text-emerald-300">可領取</span>
+      </button>
+      <button id="menuPass" class="tap-btn w-full p-3 rounded-xl bg-slate-800/80 hover:bg-slate-700/80 text-left text-xs font-bold">
+        <span>🎫 賽季 Pass（Free / VIP）</span>
+      </button>
+      <button id="menuAchievements" class="tap-btn w-full p-3 rounded-xl bg-slate-800/80 hover:bg-slate-700/80 text-left text-xs font-bold flex justify-between">
+        <span>🏆 成就系統（30 種）</span><span id="menuAchCount" class="text-amber-300">0/30</span>
+      </button>
+      <button id="menuSouvenir" class="tap-btn w-full p-3 rounded-xl bg-slate-800/80 hover:bg-slate-700/80 text-left text-xs font-bold flex justify-between">
+        <span>🍱 土產卡圖鑑（100 種｜每日 1 抽）</span><span id="menuSouvenirLock" class="text-amber-300">強化版</span>
+      </button>
+      <button id="menuRedeem" class="tap-btn w-full p-3 rounded-xl bg-slate-800/80 hover:bg-slate-700/80 text-left text-xs font-bold">
+        <span>🔑 輸入兌換碼 / 開發者</span>
+      </button>
+      <button id="menuSave" class="tap-btn w-full p-3 rounded-xl bg-slate-800/80 hover:bg-slate-700/80 text-left text-xs font-bold">
+        <span>💾 上傳 / 下載遊玩進度</span>
+      </button>
+      <button id="menuChangelog" class="tap-btn w-full p-3 rounded-xl bg-slate-800/80 hover:bg-slate-700/80 text-left text-xs font-bold">
+        <span>📜 完整歷史更新日誌</span>
+      </button>
+      <button id="menuCheckout" class="tap-btn w-full p-3 rounded-xl bg-gradient-to-r from-amber-500/30 to-orange-500/30 border border-amber-400/40 text-left text-xs font-black text-amber-200">
+        <span>💎 官方贊助商城（SSR / Plus）</span>
+      </button>
+      <div class="mt-auto pt-3 border-t border-slate-700/60 flex items-center justify-between text-[10px] text-slate-400">
+        <span>作者：CT-17</span>
+        <a href="https://www.instagram.com/gxp_197300/" target="_blank" rel="noopener" class="text-pink-300 font-bold">官方 IG</a>
+      </div>
+    </aside>
+  </div>
+
+  <!-- 通用彈窗 -->
+  <div id="modalOverlay" class="hidden fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="glass rounded-3xl w-full max-w-md p-5 max-h-[85vh] flex flex-col">
+      <div class="flex items-center justify-between mb-3">
+        <h3 id="modalTitle" class="font-black text-base text-white">—</h3>
+        <button id="btnCloseModal" class="w-8 h-8 rounded-xl bg-slate-800 text-slate-200 font-bold">✕</button>
+      </div>
+      <div id="modalBody" class="overflow-y-auto no-scrollbar text-xs text-slate-200 space-y-2"></div>
+    </div>
+  </div>
+
+  <!-- Toast 訊息 -->
+  <div id="toast" class="hidden fixed bottom-24 left-1/2 -translate-x-1/2 z-[60] glass rounded-full px-4 py-2 text-xs font-black text-white border border-sky-400/40 shadow-xl whitespace-nowrap"></div>
+
+  <script>
+    (() => {
+      'use strict';
+
+      const APP_VERSION = 'v2.2.23 正式版';
+      const PLUS_VERSION = 'v2.3.1-PLUS';
+      const STORAGE_KEY = 'tw368_war_v227';
+      const SEASON_DURATION_MS = 60 * 60 * 1000; // 1 小時一季
+      const DAILY_COOLDOWN_MS = 24 * 60 * 60 * 1000; // 24 小時
+
+      // 各縣市專屬地標（血量 350、攻打傷害降低 50%）
+      const LANDMARKS = [
+        { county: '基隆市', match: '中正區|基隆市', name: '基隆廟口' },
+        { county: '臺北市', match: '信義區|臺北市', name: '台北 101' },
+        { county: '新北市', match: '板橋區|新北市', name: '新北耶誕城' },
+        { county: '桃園市', match: '中壢區|桃園市', name: '桃園機場' },
+        { county: '新竹市', match: '東區|新竹縣市', name: '新竹城隍廟' },
+        { county: '新竹縣', match: '竹北市', name: '六福村' },
+        { county: '苗栗縣', match: '三義鄉|苗栗縣', name: '龍騰斷橋' },
+        { county: '臺中市', match: '西屯區|臺中市', name: '臺中國家歌劇院' },
+        { county: '彰化縣', match: '彰化市|彰化縣', name: '八卦山大佛' },
+        { county: '南投縣', match: '魚池鄉|南投縣', name: '日月潭' },
+        { county: '雲林縣', match: '北港鎮|雲林縣', name: '北港朝天宮' },
+        { county: '嘉義市', match: '東區|嘉義縣市', name: '噴水圓環' },
+        { county: '嘉義縣', match: '阿里山鄉', name: '阿里山神木' },
+        { county: '臺南市', match: '中西區|臺南市', name: '赤崁樓' },
+        { county: '高雄市', match: '苓雅區|高雄市', name: '高雄 85 大樓' },
+        { county: '屏東縣', match: '恆春鎮|屏東縣', name: '墾丁鵝鑾鼻' },
+        { county: '宜蘭縣', match: '礁溪鄉|宜蘭縣', name: '龜山島' },
+        { county: '花蓮縣', match: '秀林鄉|花蓮縣', name: '太魯閣峽谷' },
+        { county: '臺東縣', match: '鹿野鄉|臺東縣', name: '鹿野高台' },
+        { county: '澎湖縣', match: '馬公市|澎湖縣', name: '跨海大橋' },
+        { county: '金門縣', match: '金城鎮|金門縣', name: '莒光樓' },
+        { county: '連江縣', match: '南竿鄉|連江縣', name: '藍眼淚燈塔' }
+      ];
+
+      let isTownMode = false;
+      function getLandmarkName(county, townName) {
+        const c = String(county || '').replace('台', '臺');
+        for (const lm of LANDMARKS) {
+          if (c.includes(lm.county.slice(0, 2))) {
+            const re = new RegExp(lm.match);
+            if (re.test(townName) || !isTownMode) return lm.name;
+          }
+        }
+        return null;
+      }
+
+      // 讀取 URL 多人邀請參數（?sv=1&room=XXXX）
+      const urlParams = new URLSearchParams(location.search);
+      const invitedServer = Number(urlParams.get('sv'));
+      const invitedRoom = (urlParams.get('room') || '').trim().replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 20);
+
+      const FACTIONS = [
+        { id: 'kl', name: '基隆', full: '基隆市', color: '#06b6d4' },
+        { id: 'tp', name: '台北', full: '臺北市', color: '#3b82f6' },
+        { id: 'nt', name: '新北', full: '新北市', color: '#2563eb' },
+        { id: 'ty', name: '桃園', full: '桃園市', color: '#8b5cf6' },
+        { id: 'hc', name: '新竹', full: '新竹縣市', color: '#a855f7' },
+        { id: 'ml', name: '苗栗', full: '苗栗縣', color: '#d946ef' },
+        { id: 'tc', name: '台中', full: '臺中市', color: '#f97316' },
+        { id: 'ch', name: '彰化', full: '彰化縣', color: '#f59e0b' },
+        { id: 'na', name: '南投', full: '南投縣', color: '#84cc16' },
+        { id: 'yl', name: '雲林', full: '雲林縣', color: '#22c55e' },
+        { id: 'cy', name: '嘉義', full: '嘉義縣市', color: '#10b981' },
+        { id: 'tn', name: '台南', full: '臺南市', color: '#ef4444' },
+        { id: 'ks', name: '高雄', full: '高雄市', color: '#ec4899' },
+        { id: 'pt', name: '屏東', full: '屏東縣', color: '#f43f5e' },
+        { id: 'il', name: '宜蘭', full: '宜蘭縣', color: '#14b8a6' },
+        { id: 'hl', name: '花蓮', full: '花蓮縣', color: '#0ea5e9' },
+        { id: 'tt', name: '台東', full: '臺東縣', color: '#6366f1' },
+        { id: 'ph', name: '澎湖', full: '澎湖縣', color: '#38bdf8' },
+        { id: 'km', name: '金門', full: '金門縣', color: '#fbbf24' },
+        { id: 'lj', name: '連江', full: '連江縣', color: '#94a3b8' }
+      ];
+      const FACTION_MAP = new Map(FACTIONS.map(f => [f.id, f]));
+
+      const CHANGELOG = [
+        { ver: 'v2.2.23 正式版', date: '2026-12-22', items: ['每個縣市新增 1 個「縣市地標」（血量 350、攻打傷害降低 50%）', '新增多人戰局邀請連結（可邀請朋友進入同分流與戰局房號）', '強化多人遊玩系統（支援房號隔離同步）', '土產卡傷害加成效果大砍 75% 以平衡戰力'] },
+        { ver: 'v2.2.22 正式版', date: '2026-12-22', items: ['賽季時間調整為 1 小時即時倒數（MM:SS）', '傷害與補血基礎數值調整為 0.7～4.1 浮動小數', '同分流 S1～S9 多人即時同步（位置標記、在線玩家名單、戰況動態）', '新增 30 種成就系統'] },
+        { ver: 'v2.2.21 正式版', date: '2026-12-22', items: ['土產卡擴充至 100 種台灣名產（SSR / SR / R）', '土產抽卡改為每日限抽 1 次（與現實日期同步）'] },
+        { ver: 'v2.2.17 正式版', date: '2026-12-22', items: ['修復「只能攻打鄰近（接壤紅框）領土」規則', '離島（蘭嶼、綠島、小琉球、澎湖、金門、連江）跨海登陸保護'] },
+        { ver: 'v2.3.1-PLUS', date: '2026-12-22', items: ['輸入 TW_FIGHT_PLUS 解鎖強化版與土產卡收藏'] },
+        { ver: 'v1.0.0', date: '2026-12-01', items: ['台灣 368 領土戰初版上線'] }
+      ];
+
+      // 100 種台灣名產（無重複）
+      const SOUVENIR_BASE = [
+        '鳳梨酥','太陽餅','牛軋糖','貢糖','方塊酥','大溪豆干','鐵蛋','魚酥','芋頭酥','蛋捲',
+        '花生糖','黑糖糕','鹹餅','奶油酥餅','鳳眼糕','麻糬','花蓮薯','剝皮寮紅茶','蜜餞','鴨賞',
+        '牛舌餅','三星蔥餅','肉燥酥','蝦餅','烏魚子','東港櫻花蝦','紅豆餅','萬巒豬腳乾','黑珍珠果乾','釋迦餅',
+        '柴魚片','池上米餅','關山米乖乖','洛神花蜜餞','金棗糕','海苔酥','飛魚乾','旗魚鬆','鮪魚糖','干貝醬',
+        'XO醬','文旦酥','關廟麵','玉井芒果乾','麻豆柚子茶','東山咖啡豆','白河蓮藕粉','古坑咖啡','西螺醬油','北港麻油',
+        '蒜頭酥','新港飴','民雄肉包乾','阿里山茶葉','奮起湖鐵路餅','竹山筍干','埔里米粉','日月潭紅茶','水里梅精','集集香蕉捲',
+        '彰化肉圓乾','鹿港麵茶','玉珍齋鳳眼','員林蜜餞','溪湖羊肉干','大甲芋頭捲','清水米糕乾','新社香菇乾','東勢梨子乾','霧峰香米',
+        '三義木雕糖','大湖草莓乾','公館紅棗乾','竹北烏龍茶','北埔擂茶','新竹米粉','新竹貢丸乾','新埔柿餅','關西仙草乾','龍潭花生糖',
+        '中壢牛肉乾','復興水蜜桃乾','九份芋圓','金山地瓜酥','石門肉粽乾','深坑豆腐乳','坪林包種茶','三峽金牛角','鶯歌茶器糖','永和豆漿粉',
+        '淡水阿給乾','基隆天婦羅片','基隆連珍芋泥','基隆李鵠餅','馬祖高粱酒糖','馬祖魚麵','金門一條根茶','金門牛肉乾','金門麵線','澎湖花生酥'
+      ];
+
+      const SOUVENIRS = SOUVENIR_BASE.map((name, i) => ({
+        id: `s${String(i + 1).padStart(2, '0')}`,
+        name,
+        rarity: i < 12 ? 'SSR' : (i < 40 ? 'SR' : 'R'),
+        // 傷害效果大砍 75%（原本 15%/8%/3% -> 3.75%/2%/0.75%）
+        dmgBonus: i < 12 ? 0.0375 : (i < 40 ? 0.02 : 0.0075)
+      }));
+
+      // 30 種成就
+      const ACHIEVEMENTS = [
+        { id: 'a01', name: '初出茅廬', desc: '累計點擊 1 次', check: s => s.clicks >= 1 },
+        { id: 'a02', name: '暖身運動', desc: '累計點擊 25 次', check: s => s.clicks >= 25 },
+        { id: 'a03', name: '百步穿楊', desc: '累計點擊 100 次', check: s => s.clicks >= 100 },
+        { id: 'a04', name: '連點達人', desc: '累計點擊 500 次', check: s => s.clicks >= 500 },
+        { id: 'a05', name: '千鎚百鍊', desc: '累計點擊 1,000 次', check: s => s.clicks >= 1000 },
+        { id: 'a06', name: '小試身手', desc: '累計造成 10 點傷害', check: s => s.dmg >= 10 },
+        { id: 'a07', name: '前線尖兵', desc: '累計造成 100 點傷害', check: s => s.dmg >= 100 },
+        { id: 'a08', name: '攻城掠地', desc: '累計造成 500 點傷害', check: s => s.dmg >= 500 },
+        { id: 'a09', name: '破軍之勢', desc: '累計造成 2,000 點傷害', check: s => s.dmg >= 2000 },
+        { id: 'a10', name: '無雙戰神', desc: '累計造成 5,000 點傷害', check: s => s.dmg >= 5000 },
+        { id: 'a11', name: '醫護新兵', desc: '累計補血 10 點', check: s => s.heal >= 10 },
+        { id: 'a12', name: '後勤主力', desc: '累計補血 100 點', check: s => s.heal >= 100 },
+        { id: 'a13', name: '銅牆鐵壁', desc: '累計補血 500 點', check: s => s.heal >= 500 },
+        { id: 'a14', name: '固若金湯', desc: '累計補血 2,000 點', check: s => s.heal >= 2000 },
+        { id: 'a15', name: '首戰告捷', desc: '首次攻佔 1 個區域', check: s => s.caps >= 1 },
+        { id: 'a16', name: '開疆闢土', desc: '累計攻佔 5 個區域', check: s => s.caps >= 5 },
+        { id: 'a17', name: '一方霸主', desc: '累計攻佔 15 個區域', check: s => s.caps >= 15 },
+        { id: 'a18', name: '橫掃台灣', desc: '累計攻佔 30 個區域', check: s => s.caps >= 30 },
+        { id: 'a19', name: '初嚐名產', desc: '收集 1 種土產卡', check: s => Object.keys(s.souvenirs || {}).length >= 1 },
+        { id: 'a20', name: '老饕入門', desc: '收集 5 種土產卡', check: s => Object.keys(s.souvenirs || {}).length >= 5 },
+        { id: 'a21', name: '美食達人', desc: '收集 15 種土產卡', check: s => Object.keys(s.souvenirs || {}).length >= 15 },
+        { id: 'a22', name: '台灣吃貨', desc: '收集 30 種土產卡', check: s => Object.keys(s.souvenirs || {}).length >= 30 },
+        { id: 'a23', name: '全島搜羅', desc: '收集 60 種土產卡', check: s => Object.keys(s.souvenirs || {}).length >= 60 },
+        { id: 'a24', name: '名產宗師', desc: '收集 100 種土產卡', check: s => Object.keys(s.souvenirs || {}).length >= 100 },
+        { id: 'a25', name: '每日簽到', desc: '領取過每日登入獎勵', check: s => s.lastDailyLoginAt > 0 },
+        { id: 'a26', name: '分流旅人', desc: '切換過其他分流（S2～S9）', check: s => s.serverId > 1 },
+        { id: 'a27', name: '尊榮 VIP', desc: '解鎖賽季 VIP Pass', check: s => !!s.vipPass },
+        { id: 'a28', name: '強化版玩家', desc: '解鎖 v2.3.1-PLUS 強化版', check: s => !!s.plusMode },
+        { id: 'a29', name: '贊助支持', desc: '啟用 SSR 2x 永久加成', check: s => !!s.paid2x },
+        { id: 'a30', name: '開發者之眼', desc: '解鎖開發人員模式', check: s => !!s.devMode }
+      ];
+
+      const todayStr = () => new Date().toISOString().slice(0, 10);
+
+      const defaultState = () => ({
+        factionId: 'tc',
+        serverId: 1,
+        roomId: '',
+        clicks: 0,
+        dmg: 0,
+        heal: 0,
+        caps: 0,
+        paid2x: false,
+        plusMode: false,
+        vipPass: false,
+        devMode: false,
+        lastDailyLoginAt: 0,
+        frenzyUntil: 0,
+        lastSouvenirDrawDate: '',
+        souvenirs: {},
+        achievements: {},
+        mapOwners: {},
+        dailyStats: { date: todayStr(), clicks: 0, dmg: 0, heal: 0, cap: 0 }
+      });
+
+      let state = loadState();
+      if (invitedServer >= 1 && invitedServer <= 9) state.serverId = invitedServer;
+      if (invitedRoom) state.roomId = invitedRoom;
+
+      function loadState() {
+        try {
+          const raw = localStorage.getItem(STORAGE_KEY);
+          if (!raw) return defaultState();
+          const parsed = JSON.parse(raw);
+          const merged = Object.assign(defaultState(), parsed);
+          if (!merged.souvenirs || typeof merged.souvenirs !== 'object') merged.souvenirs = {};
+          if (!merged.achievements || typeof merged.achievements !== 'object') merged.achievements = {};
+          if (!merged.mapOwners || typeof merged.mapOwners !== 'object') merged.mapOwners = {};
+          if (!merged.dailyStats || merged.dailyStats.date !== todayStr()) {
+            merged.dailyStats = { date: todayStr(), clicks: 0, dmg: 0, heal: 0, cap: 0 };
+          }
+          return merged;
+        } catch (_) {
+          return defaultState();
+        }
+      }
+
+      function saveState() {
+        try { localStorage.setItem(STORAGE_KEY, JSON.stringify(state)); } catch (_) {}
+      }
+
+      function addDailyStat(key, val) {
+        if (!state.dailyStats || state.dailyStats.date !== todayStr()) {
+          state.dailyStats = { date: todayStr(), clicks: 0, dmg: 0, heal: 0, cap: 0 };
+        }
+        state.dailyStats[key] = (state.dailyStats[key] || 0) + val;
+      }
+
+      function checkAchievements() {
+        let unlockedAny = false;
+        for (const a of ACHIEVEMENTS) {
+          if (!state.achievements[a.id] && a.check(state)) {
+            state.achievements[a.id] = Date.now();
+            unlockedAny = true;
+            showToast(`🏆 成就解鎖：${a.name}`);
+          }
+        }
+        const countEl = document.getElementById('menuAchCount');
+        if (countEl) countEl.textContent = `${Object.keys(state.achievements).length}/${ACHIEVEMENTS.length}`;
+        if (unlockedAny) saveState();
+      }
+
+      function getSouvenirBonus() {
+        if (!state.plusMode) return 0;
+        let bonus = 0;
+        for (const s of SOUVENIRS) {
+          if (state.souvenirs[s.id]) bonus += s.dmgBonus;
+        }
+        return bonus;
+      }
+
+      function escapeHtml(str) {
+        return String(str).replace(/[&<>"']/g, m => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[m]));
+      }
+
+      let toastTimer = null;
+      function showToast(msg) {
+        const el = document.getElementById('toast');
+        el.textContent = msg;
+        el.classList.remove('hidden');
+        clearTimeout(toastTimer);
+        toastTimer = setTimeout(() => el.classList.add('hidden'), 2400);
+      }
+
+      let tickerTimer = null;
+      function addTicker(msg) {
+        const el = document.getElementById('tickerBar');
+        el.textContent = msg;
+        el.classList.remove('hidden');
+        clearTimeout(tickerTimer);
+        tickerTimer = setTimeout(() => el.classList.add('hidden'), 3600);
+      }
+
+      function openModal(title, html) {
+        document.getElementById('modalTitle').textContent = title;
+        document.getElementById('modalBody').innerHTML = html;
+        document.getElementById('modalOverlay').classList.remove('hidden');
+      }
+
+      // 地圖與渲染狀態
+      const canvas = document.getElementById('mapCanvas');
+      const ctx = canvas.getContext('2d');
+      let W = 0, H = 0, DPR = Math.min(2, window.devicePixelRatio || 1);
+      let cam = { x: 0, y: 0, zoom: 1 };
+      let tiles = [];
+      let selectedId = null;
+      let floatTexts = [];
+
+      function resize() {
+        W = window.innerWidth;
+        H = window.innerHeight;
+        canvas.width = Math.floor(W * DPR);
+        canvas.height = Math.floor(H * DPR);
+        canvas.style.width = W + 'px';
+        canvas.style.height = H + 'px';
+        ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+      }
+      window.addEventListener('resize', resize);
+      resize();
+
+      function guessFaction(county) {
+        const c = String(county || '').replace('台', '臺');
+        for (const f of FACTIONS) {
+          if (c.includes(f.name.replace('台', '臺'))) return f.id;
+        }
+        return 'tc';
+      }
+
+      function buildFallbackMap() {
+        isTownMode = false;
+        const proj = d3.geoMercator().center([120.95, 23.6]).scale(Math.min(W, H) * 9.5).translate([W / 2, H / 2]);
+        const pts = [
+          ['kl','基隆市',121.74,25.13], ['tp','臺北市',121.56,25.04], ['nt','新北市',121.46,24.92],
+          ['ty','桃園市',121.22,24.95], ['hc','新竹縣市',121.02,24.75], ['ml','苗栗縣',120.88,24.51],
+          ['tc','臺中市',120.78,24.22], ['ch','彰化縣',120.48,23.95], ['na','南投縣',120.98,23.84],
+          ['yl','雲林縣',120.38,23.68], ['cy','嘉義縣市',120.52,23.45], ['tn','臺南市',120.32,23.08],
+          ['ks','高雄市',120.48,22.76], ['pt','屏東縣',120.62,22.38], ['il','宜蘭縣',121.68,24.68],
+          ['hl','花蓮縣',121.42,23.76], ['tt','臺東縣',121.05,22.88], ['ph','澎湖縣',119.58,23.57],
+          ['km','金門縣',118.38,24.44], ['lj','連江縣',119.95,26.15],
+          ['tt','蘭嶼鄉',121.55,22.05], ['tt','綠島鄉',121.49,22.66], ['pt','琉球鄉',120.37,22.34]
+        ];
+        tiles = pts.map(([fid, name, lon, lat], i) => {
+          const [cx, cy] = proj([lon, lat]);
+          const r = /蘭嶼|綠島|琉球/.test(name) ? 10 : 28;
+          const lmName = /蘭嶼|綠島|琉球/.test(name) ? null : getLandmarkName(name, name);
+          const maxHp = lmName ? 350 : 100;
+          const saved = state.mapOwners[`fb_${i}`];
+          return {
+            id: `fb_${i}`, county: name, name, landmark: lmName,
+            cx, cy, owner: saved ? saved.o : fid, hp: saved ? Math.min(maxHp, saved.h) : maxHp, maxHp,
+            bbox: { minX: cx - r, maxX: cx + r, minY: cy - r, maxY: cy + r },
+            rings: [[[cx - r, cy - r], [cx + r, cy - r], [cx + r, cy + r], [cx - r, cy + r]]]
+          };
+        });
+      }
+
+      async function loadMap() {
+        try {
+          const url = 'https://cdn.jsdelivr.net/npm/taiwan-atlas@0.0.3/towns-10t.json';
+          const res = await fetch(url);
+          if (!res.ok) throw new Error('fetch failed');
+          const topo = await res.json();
+          const geo = topojson.feature(topo, topo.objects.towns);
+          isTownMode = true;
+          const proj = d3.geoMercator().fitExtent([[W * 0.08, H * 0.1], [W * 0.92, H * 0.88]], geo);
+          tiles = geo.features.map((f, idx) => {
+            const props = f.properties || {};
+            const county = props.COUNTYNAME || '未知縣市';
+            const name = props.TOWNNAME || `區域${idx}`;
+            const id = props.TOWNCODE || `t_${idx}`;
+            const rings = [];
+            let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
+            const addRing = (ring) => {
+              const pts = ring.map(pt => {
+                const p = proj(pt);
+                if (p[0] < minX) minX = p[0]; if (p[0] > maxX) maxX = p[0];
+                if (p[1] < minY) minY = p[1]; if (p[1] > maxY) maxY = p[1];
+                return p;
+              });
+              rings.push(pts);
+            };
+            const geom = f.geometry;
+            if (geom.type === 'Polygon') geom.coordinates.forEach(addRing);
+            else if (geom.type === 'MultiPolygon') geom.coordinates.forEach(poly => poly.forEach(addRing));
+            const fid = guessFaction(county);
+            const lmName = getLandmarkName(county, name);
+            const maxHp = lmName ? 350 : 100;
+            const saved = state.mapOwners[id];
+            return {
+              id, county, name, landmark: lmName,
+              cx: (minX + maxX) / 2, cy: (minY + maxY) / 2,
+              bbox: { minX, maxX, minY, maxY },
+              rings,
+              owner: saved ? saved.o : fid,
+              hp: saved ? Math.min(maxHp, saved.h) : maxHp,
+              maxHp
+            };
+          });
+        } catch (_) {
+          buildFallbackMap();
+        }
+        updateLeader();
+        updateHUD();
+      }
+
+      function getSelectedTile() { return tiles.find(t => t.id === selectedId) || null; }
+
+      function isAdjacentToFaction(tile, factionId) {
+        if (!tile || !factionId || tile.owner === factionId) return false;
+        const isIslandTile = /蘭嶼|綠島|琉球|澎湖|金門|連江|馬祖|東引|莒光|望安|七美|白沙|西嶼|湖西/.test(tile.name + tile.county);
+        const pad = isIslandTile ? 95 : (isTownMode ? 4.5 : 32);
+        for (const other of tiles) {
+          if (other.owner !== factionId) continue;
+          const overlapX = tile.bbox.minX - pad <= other.bbox.maxX && tile.bbox.maxX + pad >= other.bbox.minX;
+          const overlapY = tile.bbox.minY - pad <= other.bbox.maxY && tile.bbox.maxY + pad >= other.bbox.minY;
+          if (overlapX && overlapY) return true;
+        }
+        return false;
+      }
+
+      function updateSelectedUI() {
+        const card = document.getElementById('selectedCard');
+        const t = getSelectedTile();
+        if (!t) { card.classList.add('hidden'); return; }
+        card.classList.remove('hidden');
+        const owner = FACTION_MAP.get(t.owner) || FACTIONS[0];
+        const isMine = t.owner === state.factionId;
+        const canAttack = !isMine && isAdjacentToFaction(t, state.factionId);
+        document.getElementById('selOwnerDot').style.backgroundColor = owner.color;
+        document.getElementById('selTitle').textContent = t.landmark ? `🏛️ ${t.county} ${t.name}（${t.landmark}）` : `${t.county} ${t.name}`;
+        document.getElementById('selOwnerName').textContent = t.landmark ? `歸屬：${owner.full}｜地標減傷 50%` : `歸屬：${owner.full}`;
+        document.getElementById('selStatusTag').textContent = isMine ? '我方' : (canAttack ? (t.landmark ? '地標可攻' : '接壤可攻') : '未接壤');
+        document.getElementById('selHpText').textContent = `${t.hp.toFixed(1)} / ${t.maxHp}`;
+        document.getElementById('selHpBar').style.width = `${Math.max(0, Math.min(100, (t.hp / t.maxHp) * 100))}%`;
+        const btn = document.getElementById('btnHit');
+        const multi = state.frenzyUntil > Date.now() ? ' (1.5x)' : '';
+        if (isMine) {
+          btn.disabled = false;
+          btn.textContent = `🛠️ 連點補血加固${multi}`;
+          btn.className = 'tap-btn w-full py-2.5 sm:py-3 rounded-2xl font-black text-xs sm:text-sm tracking-wide shadow-lg bg-gradient-to-r from-emerald-600 to-teal-500 text-white cursor-pointer';
+        } else if (canAttack) {
+          btn.disabled = false;
+          btn.textContent = t.landmark ? `⚔️ 攻打地標（傷害 -50%）${multi}` : `⚔️ 連點進攻扣血${multi}`;
+          btn.className = 'tap-btn w-full py-2.5 sm:py-3 rounded-2xl font-black text-xs sm:text-sm tracking-wide shadow-lg bg-gradient-to-r from-rose-600 to-orange-500 text-white cursor-pointer';
+        } else {
+          btn.disabled = true;
+          btn.textContent = '🔒 只能攻打鄰近（紅框）領土';
+          btn.className = 'tap-btn w-full py-2.5 sm:py-3 rounded-2xl font-black text-xs sm:text-sm tracking-wide shadow-lg bg-slate-700/80 text-slate-300 cursor-not-allowed';
+        }
+      }
+
+      // 跨分頁分流 + 房號獨立同步
+      let syncChan = null;
+      const peers = new Map();
+      const myPeerId = 'p_' + Math.random().toString(36).slice(2, 9);
+      let myLastAction = '瀏覽地圖中';
+
+      function initSyncChannel() {
+        if (syncChan) { try { syncChan.close(); } catch (_) {} }
+        peers.clear();
+        updateOnlineCount();
+        if (!('BroadcastChannel' in window)) return;
+        const chanKey = `tw368_sync_s${state.serverId}${state.roomId ? '_' + state.roomId : ''}`;
+        syncChan = new BroadcastChannel(chanKey);
+        syncChan.onmessage = (e) => {
+          const d = e.data || {};
+          if (!d.id || d.id === myPeerId) return;
+          const now = Date.now();
+          if (d.type === 'ping') {
+            peers.set(d.id, { lastSeen: now, factionId: d.factionId || null, action: d.action || '在線中', tileId: d.tileId || null, tileName: d.tileName || '' });
+            updateOnlineCount();
+          } else if (d.type === 'tile' && d.tileId) {
+            const t = tiles.find(x => x.id === d.tileId);
+            if (t) {
+              t.owner = d.owner;
+              t.hp = d.hp;
+              const actorF = FACTION_MAP.get(d.actorFactionId);
+              const actorName = actorF ? actorF.name : '其他玩家';
+              const actText = d.captured ? `攻下了 ${t.name}` : (d.action === 'heal' ? `補血 ${t.name} (+${Number(d.amt || 0).toFixed(1)})` : `進攻 ${t.name} (-${Number(d.amt || 0).toFixed(1)})`);
+              peers.set(d.id, { lastSeen: now, factionId: d.actorFactionId || null, action: actText, tileId: t.id, tileName: t.name });
+              floatTexts.push({ x: t.cx, y: t.cy, text: `${actorName} ${d.action === 'heal' ? '+' : '-'}${Number(d.amt || 0).toFixed(1)}`, color: d.action === 'heal' ? '#86efac' : '#fca5a5', life: 0.75 });
+              addTicker(`👥 [${actorName}] 正在 ${actText}`);
+              updateLeader();
+              if (selectedId === t.id) updateSelectedUI();
+              updateOnlineCount();
+            }
+          }
+        };
+      }
+
+      function updateOnlineCount() {
+        const now = Date.now();
+        for (const [k, v] of peers.entries()) {
+          if (now - v.lastSeen > 9000) peers.delete(k);
+        }
+        document.getElementById('onlineCount').textContent = String(1 + peers.size);
+      }
+
+      function broadcastPing() {
+        if (!syncChan) return;
+        const st = getSelectedTile();
+        syncChan.postMessage({ type: 'ping', id: myPeerId, factionId: state.factionId, action: myLastAction, tileId: st ? st.id : null, tileName: st ? st.name : '' });
+      }
+      setInterval(() => { broadcastPing(); updateOnlineCount(); }, 2500);
+
+      function copyInviteLink() {
+        if (!state.roomId) {
+          state.roomId = 'R' + Math.random().toString(36).slice(2, 7).toUpperCase();
+          saveState();
+          initSyncChannel();
+          updateHUD();
+        }
+        const base = location.href.split('?')[0].split('#')[0];
+        const link = `${base}?sv=${state.serverId}&room=${encodeURIComponent(state.roomId)}`;
+        try {
+          const ta = document.createElement('textarea');
+          ta.value = link;
+          ta.style.position = 'fixed';
+          ta.style.opacity = '0';
+          document.body.appendChild(ta);
+          ta.select();
+          document.execCommand('copy');
+          ta.remove();
+          showToast(`🔗 已複製邀請連結！（房號 ${state.roomId}）`);
+        } catch (_) {
+          openModal('🔗 多人戰局邀請連結', `<input type="text" readonly value="${escapeHtml(link)}" class="w-full p-2.5 rounded-xl bg-slate-900 border border-slate-700 text-xs text-sky-300" />`);
+        }
+      }
+
+      function hitSelected() {
+        const t = getSelectedTile();
+        if (!t) return;
+        const now = Date.now();
+        const isMine = t.owner === state.factionId;
+        if (!isMine && !isAdjacentToFaction(t, state.factionId)) {
+          showToast('只能攻打與我方接壤（紅框）的鄰近領土！');
+          return;
+        }
+        const sb = getSouvenirBonus();
+        let mult = 1 + sb;
+        if (state.paid2x) mult *= 2;
+        if (state.frenzyUntil > now) mult *= 1.5;
+        const base = 0.7 + Math.random() * 3.4; // 0.7 ~ 4.1
+        const isCrit = Math.random() < 0.14;
+        let amt = Math.round((base * mult * (isCrit ? 1.8 : 1)) * 10) / 10;
+
+        state.clicks++;
+        addDailyStat('clicks', 1);
+        let capturedNow = false;
+        if (isMine) {
+          t.hp = Math.min(t.maxHp, Math.round((t.hp + amt) * 10) / 10);
+          state.heal = Math.round((state.heal + amt) * 10) / 10;
+          addDailyStat('heal', amt);
+          myLastAction = `補血 ${t.name} (+${amt.toFixed(1)})`;
+          floatTexts.push({ x: t.cx, y: t.cy, text: `+${amt.toFixed(1)}`, color: '#4ade80', life: 0.7 });
+        } else {
+          if (t.landmark) amt = Math.max(0.4, Math.round((amt * 0.5) * 10) / 10);
+          t.hp = Math.max(0, Math.round((t.hp - amt) * 10) / 10);
+          state.dmg = Math.round((state.dmg + amt) * 10) / 10;
+          addDailyStat('dmg', amt);
+          myLastAction = `進攻 ${t.name} (-${amt.toFixed(1)})`;
+          floatTexts.push({
+            x: t.cx, y: t.cy,
+            text: t.landmark ? `地標減傷 -${amt.toFixed(1)}` : (isCrit ? `爆擊 -${amt.toFixed(1)}!` : `-${amt.toFixed(1)}`),
+            color: t.landmark ? '#fcd34d' : (isCrit ? '#fde047' : '#fda4af'),
+            life: 0.8
+          });
+          if (t.hp <= 0) {
+            t.owner = state.factionId;
+            t.hp = t.landmark ? 180 : 60;
+            capturedNow = true;
+            myLastAction = `攻下了 ${t.name}`;
+            state.caps++;
+            addDailyStat('cap', 1);
+            addTicker(`🚩 恭喜！攻下 ${t.landmark ? '地標 ' : ''}${t.county} ${t.name}！`);
+            updateLeader();
+          }
+        }
+        state.mapOwners[t.id] = { o: t.owner, h: t.hp };
+        if (syncChan) {
+          syncChan.postMessage({
+            type: 'tile', id: myPeerId, tileId: t.id, owner: t.owner, hp: t.hp,
+            action: isMine ? 'heal' : 'attack', amt, captured: capturedNow, actorFactionId: state.factionId
+          });
+        }
+        saveState();
+        checkAchievements();
+        updateSelectedUI();
+      }
+      document.getElementById('btnHit').addEventListener('click', hitSelected);
+
+      // 拖曳與點擊地圖
+      let isDragging = false, dragMoved = false, lastX = 0, lastY = 0;
+      canvas.addEventListener('pointerdown', (e) => {
+        isDragging = true; dragMoved = false; lastX = e.clientX; lastY = e.clientY;
+        canvas.setPointerCapture(e.pointerId);
+      });
+      canvas.addEventListener('pointermove', (e) => {
+        if (!isDragging) return;
+        const dx = e.clientX - lastX, dy = e.clientY - lastY;
+        if (Math.hypot(dx, dy) > 4) dragMoved = true;
+        cam.x += dx; cam.y += dy; lastX = e.clientX; lastY = e.clientY;
+      });
+      canvas.addEventListener('pointerup', (e) => {
+        isDragging = false;
+        if (!dragMoved) {
+          const wx = (e.clientX - cam.x - W / 2) / cam.zoom + W / 2;
+          const wy = (e.clientY - cam.y - H / 2) / cam.zoom + H / 2;
+          let hit = null, best = Infinity;
+          for (const t of tiles) {
+            const pad = /蘭嶼|綠島|琉球/.test(t.name) ? 14 : 2;
+            if (wx >= t.bbox.minX - pad && wx <= t.bbox.maxX + pad && wy >= t.bbox.minY - pad && wy <= t.bbox.maxY + pad) {
+              const d = Math.hypot(wx - t.cx, wy - t.cy);
+              if (d < best) { best = d; hit = t; }
+            }
+          }
+          selectedId = hit ? hit.id : null;
+          updateSelectedUI();
+        }
+      });
+      canvas.addEventListener('wheel', (e) => {
+        e.preventDefault();
+        const f = e.deltaY < 0 ? 1.15 : 0.87;
+        cam.zoom = Math.max(0.7, Math.min(8, cam.zoom * f));
+      }, { passive: false });
+
+      document.getElementById('btnZoomIn').addEventListener('click', () => cam.zoom = Math.min(8, cam.zoom * 1.25));
+      document.getElementById('btnZoomOut').addEventListener('click', () => cam.zoom = Math.max(0.7, cam.zoom * 0.8));
+      document.getElementById('btnZoomReset').addEventListener('click', () => { cam = { x: 0, y: 0, zoom: 1 }; });
+
+      function render() {
+        ctx.clearRect(0, 0, W, H);
+        ctx.save();
+        ctx.translate(W / 2 + cam.x, H / 2 + cam.y);
+        ctx.scale(cam.zoom, cam.zoom);
+        ctx.translate(-W / 2, -H / 2);
+
+        for (const t of tiles) {
+          const owner = FACTION_MAP.get(t.owner) || FACTIONS[0];
+          ctx.beginPath();
+          for (const ring of t.rings) {
+            ring.forEach((p, i) => i === 0 ? ctx.moveTo(p[0], p[1]) : ctx.lineTo(p[0], p[1]));
+            ctx.closePath();
+          }
+          ctx.fillStyle = owner.color;
+          ctx.globalAlpha = 0.45 + (t.hp / t.maxHp) * 0.45;
+          ctx.fill();
+          ctx.globalAlpha = 1;
+          const isMine = t.owner === state.factionId;
+          const isAdj = !isMine && isAdjacentToFaction(t, state.factionId);
+          ctx.lineWidth = t.id === selectedId ? 2 / cam.zoom : (t.landmark ? 1.8 / cam.zoom : (isAdj ? 1.4 / cam.zoom : 0.65 / cam.zoom));
+          ctx.strokeStyle = t.id === selectedId ? '#ffffff' : (t.landmark ? '#facc15' : (isAdj ? 'rgba(255, 75, 95, 0.92)' : 'rgba(6,11,20,0.8)'));
+          ctx.stroke();
+        }
+
+        // 地標金色徽章
+        ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+        ctx.font = `${Math.max(8, 12 / Math.sqrt(cam.zoom))}px "Noto Sans TC", sans-serif`;
+        for (const t of tiles) {
+          if (t.landmark) ctx.fillText('🏛️', t.cx, t.cy);
+        }
+
+        if (cam.zoom > 1.0) {
+          ctx.font = `700 ${Math.max(4, 5.5 / Math.sqrt(cam.zoom))}px "Noto Sans TC", sans-serif`;
+          for (const t of tiles) {
+            ctx.fillStyle = 'rgba(255,255,255,0.85)';
+            ctx.fillText(t.name, t.cx, t.cy + (t.landmark ? 8 / cam.zoom : 0));
+          }
+        }
+
+        // 同分流其他玩家標記
+        const peerNow = Date.now();
+        for (const p of peers.values()) {
+          if (peerNow - p.lastSeen > 9000 || !p.tileId) continue;
+          const pt = tiles.find(x => x.id === p.tileId);
+          if (!pt) continue;
+          const pf = FACTION_MAP.get(p.factionId) || FACTIONS[0];
+          const r = 8 / Math.sqrt(cam.zoom);
+          ctx.beginPath(); ctx.arc(pt.cx, pt.cy, r, 0, Math.PI * 2);
+          ctx.strokeStyle = pf.color; ctx.lineWidth = 2 / cam.zoom; ctx.stroke();
+          ctx.font = `700 ${Math.max(7, 9 / Math.sqrt(cam.zoom))}px "Noto Sans TC", sans-serif`;
+          ctx.fillStyle = '#fde047';
+          ctx.fillText(`[${pf.name}]`, pt.cx, pt.cy - r - 4 / cam.zoom);
+        }
+
+        // 浮動傷害/補血文字
+        ctx.font = `900 ${14 / Math.sqrt(cam.zoom)}px "Noto Sans TC", sans-serif`;
+        floatTexts = floatTexts.filter(ft => ft.life > 0);
+        for (const ft of floatTexts) {
+          ft.y -= 0.7 / cam.zoom;
+          ft.life -= 0.025;
+          ctx.globalAlpha = Math.max(0, ft.life);
+          ctx.fillStyle = ft.color;
+          ctx.fillText(ft.text, ft.x, ft.y);
+          ctx.globalAlpha = 1;
+        }
+        ctx.restore();
+        requestAnimationFrame(render);
+      }
+
+      function updateHUD() {
+        document.getElementById('serverLabel').textContent = `S${state.serverId}`;
+        document.getElementById('menuServerName').textContent = `S${state.serverId}`;
+        const rb = document.getElementById('roomBadge');
+        if (rb) {
+          rb.classList.toggle('hidden', !state.roomId);
+          if (state.roomId) rb.textContent = `房號 ${state.roomId}`;
+        }
+        const f = FACTION_MAP.get(state.factionId);
+        if (f) document.getElementById('menuFactionName').textContent = f.name;
+        document.getElementById('plusBadge').classList.toggle('hidden', !state.plusMode);
+        document.getElementById('menuSouvenirLock').textContent = state.plusMode ? `${Object.keys(state.souvenirs).length}/100` : '強化版';
+        const dailyReady = Date.now() - (state.lastDailyLoginAt || 0) >= DAILY_COOLDOWN_MS;
+        document.getElementById('menuDailyBadge').textContent = dailyReady ? '可領取' : '冷卻中';
+        document.getElementById('menuAchCount').textContent = `${Object.keys(state.achievements).length}/${ACHIEVEMENTS.length}`;
+      }
+
+      function updateLeader() {
+        const counts = new Map();
+        for (const t of tiles) counts.set(t.owner, (counts.get(t.owner) || 0) + 1);
+        let bestId = null, bestN = 0;
+        for (const [k, v] of counts.entries()) { if (v > bestN) { bestN = v; bestId = k; } }
+        const f = FACTION_MAP.get(bestId);
+        document.getElementById('leaderLabel').textContent = f ? `${f.name} (${bestN})` : '—';
+      }
+
+      function updateSeasonTimer() {
+        const rem = SEASON_DURATION_MS - (Date.now() % SEASON_DURATION_MS);
+        const mm = String(Math.floor(rem / 60000)).padStart(2, '0');
+        const ss = String(Math.floor((rem % 60000) / 1000)).padStart(2, '0');
+        document.getElementById('seasonTimer').textContent = `${mm}:${ss}`;
+      }
+      setInterval(updateSeasonTimer, 1000);
+      updateSeasonTimer();
+
+      // Modal 功能
+      function openFactionModal() {
+        openModal('🚩 選擇所屬陣營', `<div class="grid grid-cols-2 gap-2">${FACTIONS.map(f =>
+          `<button data-fid="${f.id}" class="tap-btn p-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 border ${state.factionId === f.id ? 'border-sky-400' : 'border-slate-700'} flex items-center gap-2 font-bold">
+            <span class="w-3 h-3 rounded-full" style="background:${f.color}"></span><span>${f.full}</span>
+          </button>`).join('')}</div>`);
+        document.querySelectorAll('[data-fid]').forEach(b => b.addEventListener('click', () => {
+          state.factionId = b.dataset.fid; saveState(); updateHUD(); updateSelectedUI();
+          document.getElementById('modalOverlay').classList.add('hidden');
+          showToast(`已加入 ${FACTION_MAP.get(state.factionId).full}`);
+        }));
+      }
+
+      function openServerModal() {
+        openModal('🌐 分流切換（S1～S9）', `<div class="grid grid-cols-3 gap-2">${Array.from({ length: 9 }, (_, i) => i + 1).map(n =>
+          `<button data-sv="${n}" class="tap-btn py-3 rounded-xl bg-slate-800 hover:bg-slate-700 border ${state.serverId === n ? 'border-sky-400 text-sky-300' : 'border-slate-700'} font-black">S${n}</button>`).join('')}</div>`);
+        document.querySelectorAll('[data-sv]').forEach(b => b.addEventListener('click', () => {
+          state.serverId = Number(b.dataset.sv); saveState(); checkAchievements(); initSyncChannel(); updateHUD();
+          document.getElementById('modalOverlay').classList.add('hidden');
+          showToast(`已切換至分流 S${state.serverId}`);
+        }));
+      }
+
+      function openOnlineListModal() {
+        updateOnlineCount();
+        const myF = FACTION_MAP.get(state.factionId) || FACTIONS[0];
+        const rows = [`<div class="p-2.5 rounded-xl bg-emerald-500/15 border border-emerald-400/35 flex items-center justify-between gap-2">
+          <div class="min-w-0"><div class="font-black text-xs text-emerald-200">[${myF.name}] 你自己</div><div class="text-[10px] text-slate-300 truncate">${escapeHtml(myLastAction)}</div></div>
+          <span class="text-[10px] font-bold text-emerald-300 shrink-0">S${state.serverId}</span>
+        </div>`];
+        for (const p of peers.values()) {
+          const pf = FACTION_MAP.get(p.factionId) || FACTIONS[0];
+          rows.push(`<div class="p-2.5 rounded-xl bg-slate-800/80 border border-slate-700/60 flex items-center justify-between gap-2">
+            <div class="min-w-0"><div class="font-bold text-xs text-slate-100">[${pf.name}] 其他玩家</div><div class="text-[10px] text-slate-300 truncate">${escapeHtml(p.action)}</div></div>
+            <span class="text-[10px] font-bold text-sky-300 shrink-0">在線</span>
+          </div>`);
+        }
+        openModal(`👥 同分流在線玩家（S${state.serverId}${state.roomId ? '・' + state.roomId : ''}｜共 ${1 + peers.size} 人）`, `
+          <button id="btnCopyInviteInModal" class="tap-btn w-full py-2.5 mb-2 rounded-xl bg-gradient-to-r from-sky-600 to-blue-600 text-white font-black text-xs">🔗 複製多人戰局邀請連結</button>
+          <div class="space-y-1.5 max-h-[50vh] overflow-y-auto no-scrollbar">${rows.join('')}</div>
+        `);
+        const cb = document.getElementById('btnCopyInviteInModal');
+        if (cb) cb.addEventListener('click', copyInviteLink);
+      }
+
+      function openDailyLoginModal() {
+        const left = DAILY_COOLDOWN_MS - (Date.now() - (state.lastDailyLoginAt || 0));
+        if (left > 0) {
+          const hh = Math.floor(left / 3600000), mm = Math.floor((left % 3600000) / 60000);
+          openModal('🎁 每日登入', `<p class="text-slate-300">今日已領取！距離下次可領取還有 <b class="text-amber-300">${hh} 小時 ${mm} 分</b>。</p>`);
+          return;
+        }
+        openModal('🎁 每日登入', `<p class="text-slate-300 mb-3">與現實時間同步，每 24 小時可領取 <b>15 分鐘 1.5x 強化效果</b>！</p>
+          <button id="btnClaimDaily" class="tap-btn w-full py-3 rounded-xl bg-emerald-600 text-white font-black">領取今日獎勵</button>`);
+        document.getElementById('btnClaimDaily').addEventListener('click', () => {
+          state.lastDailyLoginAt = Date.now();
+          state.frenzyUntil = Date.now() + 15 * 60 * 1000;
+          saveState(); checkAchievements(); updateHUD(); updateSelectedUI();
+          document.getElementById('modalOverlay').classList.add('hidden');
+          showToast('🎁 已領取 15 分鐘 1.5x 強化效果！');
+        });
+      }
+
+      function openPassModal() {
+        openModal('🎫 賽季 Pass（Free / VIP）', `
+          <div class="p-3 rounded-xl bg-slate-800/80 border border-slate-700 mb-2">
+            <div class="font-black text-white">今日進度：點擊 ${state.dailyStats.clicks}｜傷害 ${state.dailyStats.dmg.toFixed(1)}｜補血 ${state.dailyStats.heal.toFixed(1)}｜佔領 ${state.dailyStats.cap}</div>
+            <div class="text-[11px] text-amber-300 mt-1">VIP 狀態：${state.vipPass ? '已解鎖' : '未解鎖（輸入兌換碼 VIPIGET）'}</div>
+          </div>
+          <p class="text-[11px] text-slate-300">每季 1 小時自動重置，完成任務可享即時 10 分鐘強化加成。</p>
+        `);
+      }
+
+      function openAchievementsModal() {
+        const done = Object.keys(state.achievements).length;
+        openModal(`🏆 成就系統（${done}/${ACHIEVEMENTS.length}）`, `<div class="space-y-1.5 max-h-[55vh] overflow-y-auto no-scrollbar">${ACHIEVEMENTS.map(a => {
+          const ok = !!state.achievements[a.id];
+          return `<div class="p-2.5 rounded-xl border ${ok ? 'bg-amber-500/15 border-amber-400/40' : 'bg-slate-800/70 border-slate-700/60'} flex items-center justify-between gap-2">
+            <div><div class="font-bold text-xs ${ok ? 'text-amber-200' : 'text-slate-200'}">${ok ? '✅' : '🔒'} ${a.name}</div><div class="text-[10px] text-slate-400">${a.desc}</div></div>
+          </div>`;
+        }).join('')}</div>`);
+      }
+
+      function openSouvenirModal() {
+        if (!state.plusMode) {
+          openModal('🍱 土產卡圖鑑（強化版限定）', `<p class="text-slate-300">請在兌換碼輸入 <b class="text-amber-300">TW_FIGHT_PLUS</b> 解鎖 <b>${PLUS_VERSION} 強化版</b>，即可收集 100 種台灣名產（每日限抽 1 次）。</p>`);
+          return;
+        }
+        const owned = Object.keys(state.souvenirs).length;
+        const canDraw = state.lastSouvenirDrawDate !== todayStr();
+        const bonusPct = (getSouvenirBonus() * 100).toFixed(2);
+        openModal(`🍱 土產卡圖鑑（${owned}/100｜+${bonusPct}%）`, `
+          <button id="btnDraw1" ${canDraw ? '' : 'disabled'} class="tap-btn w-full py-2.5 mb-2 rounded-xl font-black text-xs ${canDraw ? 'bg-gradient-to-r from-amber-500 to-orange-500 text-white' : 'bg-slate-700 text-slate-400 cursor-not-allowed'}">
+            ${canDraw ? '🎲 抽 1 張土產卡（每日限 1 次）' : '今日已抽過，明天 00:00 重置'}
+          </button>
+          <div class="grid grid-cols-2 gap-1.5 max-h-[50vh] overflow-y-auto no-scrollbar">${SOUVENIRS.map(s => {
+            const has = !!state.souvenirs[s.id];
+            return `<div class="p-2 rounded-xl border text-[10px] ${has ? 'bg-amber-500/15 border-amber-400/40 text-amber-100' : 'bg-slate-900/70 border-slate-800 text-slate-500'}">
+              <div class="font-bold truncate">${has ? s.name : '？？？'}</div>
+              <div>${s.rarity}｜+${(s.dmgBonus * 100).toFixed(2)}%</div>
+            </div>`;
+          }).join('')}</div>
+        `);
+        const d1 = document.getElementById('btnDraw1');
+        if (d1 && canDraw) {
+          d1.addEventListener('click', () => {
+            const pick = SOUVENIRS[Math.floor(Math.random() * SOUVENIRS.length)];
+            state.souvenirs[pick.id] = (state.souvenirs[pick.id] || 0) + 1;
+            state.lastSouvenirDrawDate = todayStr();
+            saveState(); checkAchievements(); updateHUD();
+            showToast(`🎉 抽到 [${pick.rarity}] ${pick.name}！`);
+            openSouvenirModal();
+          });
+        }
+      }
+
+      function openRedeemModal() {
+        openModal('🔑 輸入兌換碼', `
+          <input id="redeemInput" type="text" placeholder="例如：TW_FIGHT_PLUS / VIPIGET" class="w-full p-2.5 rounded-xl bg-slate-900 border border-slate-700 text-white text-xs mb-2" />
+          <button id="btnRedeemGo" class="tap-btn w-full py-2.5 rounded-xl bg-sky-600 text-white font-black">兌換</button>
+        `);
+        document.getElementById('btnRedeemGo').addEventListener('click', () => {
+          const code = document.getElementById('redeemInput').value.trim();
+          if (code === 'TW_FIGHT_PLUS') { state.plusMode = true; showToast('已解鎖 v2.3.1-PLUS 強化版！'); }
+          else if (code === 'VIPIGET') { state.vipPass = true; showToast('已解鎖賽季 VIP Pass！'); }
+          else if (code === 'SUBCT17' || code === 'Taiwan-gift' || code === 'CT-DEMO-2X') { state.paid2x = true; showToast('已啟用 SSR 永久 2x 加成！'); }
+          else if (code === 'A12356789tw') { state.devMode = true; showToast('已解鎖開發人員模式！'); }
+          else { showToast('無效的兌換碼'); return; }
+          saveState(); checkAchievements(); updateHUD();
+          document.getElementById('modalOverlay').classList.add('hidden');
+        });
+      }
+
+      function openSaveModal() {
+        openModal('💾 上傳 / 下載遊玩進度', `
+          <button id="btnExportSave" class="tap-btn w-full py-2.5 mb-2 rounded-xl bg-emerald-600 text-white font-black">⬇️ 下載進度存檔 (.json)</button>
+          <label class="block w-full py-2.5 rounded-xl bg-slate-700 text-center text-white font-black cursor-pointer">
+            ⬆️ 上傳還原存檔 (.json)<input id="fileImportSave" type="file" accept=".json" class="hidden" />
+          </label>
+        `);
+        document.getElementById('btnExportSave').addEventListener('click', () => {
+          const blob = new Blob([JSON.stringify(state)], { type: 'application/json' });
+          const url = URL.createObjectURL(blob);
+          const a = document.createElement('a');
+          a.href = url;
+          a.download = `tw368_save_${state.factionId}_${todayStr()}.json`;
+          document.body.appendChild(a);
+          a.click();
+          a.remove();
+          setTimeout(() => URL.revokeObjectURL(url), 1500);
+          showToast('已下載存檔');
+        });
+        document.getElementById('fileImportSave').addEventListener('change', (e) => {
+          const file = e.target.files && e.target.files[0];
+          if (!file) return;
+          const reader = new FileReader();
+          reader.onload = () => {
+            try {
+              const data = JSON.parse(String(reader.result));
+              state = Object.assign(defaultState(), data);
+              if (!state.souvenirs || typeof state.souvenirs !== 'object') state.souvenirs = {};
+              if (!state.achievements || typeof state.achievements !== 'object') state.achievements = {};
+              if (!state.mapOwners || typeof state.mapOwners !== 'object') state.mapOwners = {};
+              if (!state.dailyStats || state.dailyStats.date !== todayStr()) {
+                state.dailyStats = { date: todayStr(), clicks: 0, dmg: 0, heal: 0, cap: 0 };
+              }
+              for (const t of tiles) {
+                const sv = state.mapOwners[t.id];
+                if (sv) { t.owner = sv.o; t.hp = Math.min(t.maxHp, sv.h); }
+              }
+              saveState(); checkAchievements(); initSyncChannel(); updateHUD(); updateLeader(); updateSelectedUI();
+              showToast('存檔還原成功！');
+              document.getElementById('modalOverlay').classList.add('hidden');
+            } catch (_) {
+              showToast('存檔格式錯誤');
+            }
+          };
+          reader.readAsText(file);
+        });
+      }
+
+      function openChangelogModal() {
+        openModal(`📜 更新日誌（${APP_VERSION}）`, CHANGELOG.map(c =>
+          `<div class="p-2.5 rounded-xl bg-slate-800/80 border border-slate-700 mb-2">
+            <div class="font-black text-emerald-300">${c.ver} <span class="text-[10px] text-slate-400 font-normal">${c.date}</span></div>
+            <ul class="list-disc list-inside text-[11px] text-slate-200 mt-1 space-y-0.5">${c.items.map(i => `<li>${i}</li>`).join('')}</ul>
+          </div>`).join(''));
+      }
+
+      function openSponsorModal() {
+        const shopPlans = [
+          { id: 'ssr', name: '💎 SSR 永久贊助包', price: 150, desc: '永久 2 倍傷害／補血、SSR 稱號', style: 'bg-sky-500/15 border-sky-400/40' },
+          { id: 'plus', name: '👑 全能指揮官禮包', price: 290, desc: '含永久 2x＋VIP Pass＋v2.3.1-PLUS 強化版', style: 'bg-amber-500/15 border-amber-400/40' },
+          { id: 'vip', name: '🎫 賽季 VIP Pass', price: 90, desc: '解鎖 VIP 專屬每日任務與強化', style: 'bg-purple-500/15 border-purple-400/40' },
+          { id: 'coffee', name: '☕ 請作者喝杯咖啡', price: 50, desc: '純贊助支持伺服器與地圖維護', style: 'bg-emerald-500/15 border-emerald-400/40' }
+        ];
+        openModal('💎 官方贊助商城（課金商店）', `
+          <div class="space-y-2 mb-3">
+            ${shopPlans.map(p => `
+              <button data-buy="${p.id}" data-price="${p.price}" class="tap-btn w-full text-left p-3 rounded-xl border ${p.style} hover:brightness-110 flex items-center justify-between gap-2">
+                <div class="min-w-0">
+                  <div class="font-black text-white text-xs">${p.name}</div>
+                  <div class="text-[10px] text-slate-300 mt-0.5">${p.desc}</div>
+                </div>
+                <span class="shrink-0 font-black text-amber-300 text-xs tabular-nums">NT$ ${p.price}</span>
+              </button>
+            `).join('')}
+          </div>
+          <div class="text-[10px] text-slate-400 text-center">點擊方案將建立訂單（支援後端 Stripe；離線預覽自動切換示範模式）</div>
+        `);
+        document.querySelectorAll('[data-buy]').forEach(btn => {
+          btn.addEventListener('click', () => {
+            const planId = btn.dataset.buy;
+            const price = Number(btn.dataset.price);
+            const uid = localStorage.getItem('tw368_uid') || `u_${Date.now()}`;
+            localStorage.setItem('tw368_uid', uid);
+            const applyGrant = (orderId, note) => {
+              if (planId === 'ssr' || planId === 'plus') state.paid2x = true;
+              if (planId === 'plus') { state.plusMode = true; state.vipPass = true; }
+              if (planId === 'vip') state.vipPass = true;
+              saveState(); checkAchievements(); updateHUD(); updateSelectedUI();
+              openModal('✅ 贊助訂單完成', `
+                <p class="text-slate-200 text-xs mb-2">${escapeHtml(note)}</p>
+                <div class="p-2.5 rounded-xl bg-slate-900 border border-slate-700 text-[11px] space-y-1">
+                  <div class="flex justify-between"><span class="text-slate-400">訂單編號</span><b class="text-white tabular-nums">${escapeHtml(orderId)}</b></div>
+                  <div class="flex justify-between"><span class="text-slate-400">金額</span><b class="text-emerald-300 tabular-nums">NT$ ${price}</b></div>
+                </div>
+              `);
+            };
+            fetch('/api/pay/create-intent', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ planId, userId: uid, email: '' })
+            })
+              .then(r => r.ok ? r.json() : Promise.reject())
+              .then(d => applyGrant(d.orderId || `TW368-${Date.now().toString().slice(-6)}`, d.message || '已成功建立訂單並套用方案加成！'))
+              .catch(() => applyGrant(`TW368-${Date.now().toString().slice(-6)}`, '目前為單檔離線預覽模式，已直接為您套用該方案權益！'));
+          });
+        });
+      }
+
+      // 綁定 UI 事件
+      document.getElementById('btnMenu').addEventListener('click', () => document.getElementById('drawerOverlay').classList.remove('hidden'));
+      document.getElementById('btnCloseDrawer').addEventListener('click', () => document.getElementById('drawerOverlay').classList.add('hidden'));
+      document.getElementById('drawerOverlay').addEventListener('click', (e) => { if (e.target.id === 'drawerOverlay') e.currentTarget.classList.add('hidden'); });
+      document.getElementById('btnCloseModal').addEventListener('click', () => document.getElementById('modalOverlay').classList.add('hidden'));
+      document.getElementById('modalOverlay').addEventListener('click', (e) => { if (e.target.id === 'modalOverlay') e.currentTarget.classList.add('hidden'); });
+
+      document.getElementById('btnVersionPill').addEventListener('click', openChangelogModal);
+      document.getElementById('btnServerQuick').addEventListener('click', openServerModal);
+      document.getElementById('btnOnlineList').addEventListener('click', openOnlineListModal);
+      document.getElementById('menuFaction').addEventListener('click', () => { document.getElementById('drawerOverlay').classList.add('hidden'); openFactionModal(); });
+      document.getElementById('menuServer').addEventListener('click', () => { document.getElementById('drawerOverlay').classList.add('hidden'); openServerModal(); });
+      document.getElementById('menuOnline').addEventListener('click', () => { document.getElementById('drawerOverlay').classList.add('hidden'); openOnlineListModal(); });
+      document.getElementById('menuInvite').addEventListener('click', () => { document.getElementById('drawerOverlay').classList.add('hidden'); copyInviteLink(); });
+      document.getElementById('menuDaily').addEventListener('click', () => { document.getElementById('drawerOverlay').classList.add('hidden'); openDailyLoginModal(); });
+      document.getElementById('menuPass').addEventListener('click', () => { document.getElementById('drawerOverlay').classList.add('hidden'); openPassModal(); });
+      document.getElementById('menuAchievements').addEventListener('click', () => { document.getElementById('drawerOverlay').classList.add('hidden'); openAchievementsModal(); });
+      document.getElementById('menuSouvenir').addEventListener('click', () => { document.getElementById('drawerOverlay').classList.add('hidden'); openSouvenirModal(); });
+      document.getElementById('menuRedeem').addEventListener('click', () => { document.getElementById('drawerOverlay').classList.add('hidden'); openRedeemModal(); });
+      document.getElementById('menuSave').addEventListener('click', () => { document.getElementById('drawerOverlay').classList.add('hidden'); openSaveModal(); });
+      document.getElementById('menuChangelog').addEventListener('click', () => { document.getElementById('drawerOverlay').classList.add('hidden'); openChangelogModal(); });
+      document.getElementById('menuCheckout').addEventListener('click', () => { document.getElementById('drawerOverlay').classList.add('hidden'); openSponsorModal(); });
+
+      // 啟動
+      window.addEventListener('load', () => {
+        initSyncChannel();
+        loadMap();
+        updateHUD();
+        render();
+      });
+    })();
+  </script>
+</body>
+</html>
