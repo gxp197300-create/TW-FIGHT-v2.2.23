@@ -1,0 +1,1105 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>台灣 368 領土戰｜鄉鎮市區爭奪戰 v2.2.22 正式版</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://cdn.jsdelivr.net/npm/topojson-client@3/dist/topojson-client.min.js"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;500;700;900&display=swap" rel="stylesheet" />
+  <style>
+    * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; user-select: none; -webkit-user-select: none; }
+    html, body {
+      margin: 0; padding: 0; width: 100%; height: 100%; overflow: hidden;
+      background: #060b14; color: #f1f5f9;
+      font-family: 'Noto Sans TC', system-ui, -apple-system, sans-serif;
+      touch-action: manipulation;
+    }
+    canvas { display: block; width: 100%; height: 100%; touch-action: none; cursor: grab; }
+    canvas:active { cursor: grabbing; }
+    .glass {
+      background: rgba(11, 18, 34, 0.84);
+      backdrop-filter: blur(12px);
+      -webkit-backdrop-filter: blur(12px);
+      border: 1px solid rgba(148, 163, 184, 0.22);
+      box-shadow: 0 8px 30px rgba(0, 0, 0, 0.35);
+    }
+    .tap-btn { transition: transform 0.06s ease, filter 0.12s ease; }
+    .tap-btn:active { transform: scale(0.95); filter: brightness(1.12); }
+    .no-scrollbar::-webkit-scrollbar { display: none; }
+    .no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
+    @keyframes tickerFade {
+      0% { opacity: 0; transform: translateY(4px); }
+      15% { opacity: 1; transform: translateY(0); }
+      85% { opacity: 1; transform: translateY(0); }
+      100% { opacity: 0; transform: translateY(-4px); }
+    }
+    .ticker-item { animation: tickerFade 4s ease forwards; }
+  </style>
+</head>
+<body class="relative w-full h-full">
+
+  <canvas id="gameCanvas"></canvas>
+
+  <!-- 頂部 HUD -->
+  <header class="pointer-events-none fixed top-0 left-0 right-0 z-20 flex items-start justify-between p-2 sm:p-3 gap-2">
+    <div class="pointer-events-auto glass rounded-2xl px-3 py-2 flex flex-col gap-1 max-w-[64vw]">
+      <div class="flex items-center gap-1.5 flex-wrap">
+        <span class="w-2 h-2 rounded-full bg-emerald-400 animate-pulse"></span>
+        <h1 class="text-xs sm:text-sm font-black tracking-wide text-white truncate">台灣 368 領土戰</h1>
+        <button id="btnVersionPill" class="text-[10px] px-1.5 py-0.5 rounded-full bg-sky-500/20 text-sky-300 border border-sky-400/35 font-bold hover:bg-sky-500/30 transition">
+          v2.2.22 正式版
+        </button>
+        <span id="plusBadge" class="hidden text-[10px] px-1.5 py-0.5 rounded-full bg-amber-500/25 text-amber-300 border border-amber-400/40 font-black">PLUS</span>
+      </div>
+      <div class="flex flex-wrap items-center gap-x-2.5 gap-y-0.5 text-[10px] sm:text-[11px] text-slate-300">
+        <span>分流 <b id="serverLabel" class="text-sky-300">S1</b></span>
+        <span>在線 <b id="onlineCount" class="text-emerald-300">1</b></span>
+        <span>賽季 <b id="seasonTimer" class="text-amber-300 tabular-nums">59:59</b></span>
+        <span class="hidden sm:inline">領先 <b id="leaderLabel" class="text-rose-300">—</b></span>
+      </div>
+      <div id="tickerBox" class="text-[10px] text-amber-200/90 h-4 overflow-hidden flex items-center">
+        <span class="truncate">點擊紅框接壤敵區即可進攻（支援蘭嶼/綠島/小琉球）</span>
+      </div>
+    </div>
+
+    <div class="pointer-events-auto flex items-center gap-1 sm:gap-1.5 flex-wrap justify-end max-w-[34vw] sm:max-w-none">
+      <button id="btnDailyLogin" class="relative glass rounded-xl p-2 sm:px-2.5 sm:py-1.5 text-xs font-bold hover:bg-slate-800/80 transition" title="每日登入">
+        🎁<span id="dailyDot" class="absolute -top-0.5 -right-0.5 w-2.5 h-2.5 rounded-full bg-rose-500 border border-slate-900"></span>
+      </button>
+      <button id="btnPass" class="glass rounded-xl p-2 sm:px-2.5 sm:py-1.5 text-xs font-bold hover:bg-slate-800/80 transition" title="賽季通行證">🎫</button>
+      <button id="btnSouvenir" class="glass rounded-xl p-2 sm:px-2.5 sm:py-1.5 text-xs font-bold hover:bg-slate-800/80 transition" title="強化版土產卡">🍱</button>
+      <button id="btnIgMobile" class="sm:hidden glass rounded-xl p-2 text-xs font-bold hover:bg-slate-800/80 transition" title="官方 IG 與作者">📸</button>
+      <button id="btnMenu" class="glass rounded-xl px-2.5 py-2 sm:py-1.5 text-xs font-black hover:bg-slate-800/80 transition flex items-center gap-1">
+        <span>☰</span><span class="hidden sm:inline">選單</span>
+      </button>
+    </div>
+  </header>
+
+  <!-- 右側地圖控制 -->
+  <div class="fixed right-2 sm:right-3 top-1/2 -translate-y-1/2 z-20 flex flex-col gap-1.5">
+    <button id="btnZoomIn" class="glass w-9 h-9 sm:w-10 sm:h-10 rounded-xl font-black text-base hover:bg-slate-800/80 active:scale-95 transition">＋</button>
+    <button id="btnZoomOut" class="glass w-9 h-9 sm:w-10 sm:h-10 rounded-xl font-black text-base hover:bg-slate-800/80 active:scale-95 transition">－</button>
+    <button id="btnFitAll" class="glass w-9 h-9 sm:w-10 sm:h-10 rounded-xl text-[11px] font-bold hover:bg-slate-800/80 active:scale-95 transition">全島</button>
+    <button id="btnGoHome" class="glass w-9 h-9 sm:w-10 sm:h-10 rounded-xl text-[11px] font-bold hover:bg-slate-800/80 active:scale-95 transition">回家</button>
+  </div>
+
+  <!-- 電腦版左下角：官方 IG 與作者 -->
+  <div class="hidden sm:flex fixed left-3 bottom-3 z-20 flex-col gap-1.5">
+    <div class="glass rounded-2xl px-3 py-2 text-[11px] flex items-center gap-2">
+      <span id="playerFactionDot" class="w-2.5 h-2.5 rounded-full bg-sky-400"></span>
+      <span id="playerFactionName" class="font-bold text-white">尚未選擇</span>
+      <span id="playerRank" class="px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-300 font-bold text-[10px]">新兵</span>
+      <span class="text-slate-400">點擊 <b id="totalClicks" class="text-white">0</b></span>
+    </div>
+    <div class="glass rounded-2xl px-3 py-1.5 text-[11px] flex items-center gap-2">
+      <span class="text-slate-300">作者：<b class="text-amber-300">CT-17</b></span>
+      <a href="https://www.instagram.com/" target="_blank" rel="noopener noreferrer"
+         class="px-2 py-0.5 rounded-lg bg-gradient-to-r from-pink-500 to-amber-500 text-white font-black text-[10px] hover:brightness-110 transition">
+        📸 官方 IG
+      </a>
+    </div>
+  </div>
+
+  <!-- 底部選區操作面板 -->
+  <div class="fixed bottom-3 left-1/2 -translate-x-1/2 z-20 w-[94vw] max-w-md pointer-events-none">
+    <div class="pointer-events-auto glass rounded-3xl p-3 flex flex-col gap-2">
+      <div class="flex items-center justify-between gap-2">
+        <div class="min-w-0 flex-1">
+          <div class="flex items-center gap-2">
+            <span id="selOwnerDot" class="w-3 h-3 rounded-full bg-slate-500 shrink-0"></span>
+            <h2 id="selTitle" class="text-sm sm:text-base font-black text-white truncate">請點擊地圖上的鄉鎮市區</h2>
+          </div>
+          <div class="flex items-center gap-2 text-[11px] text-slate-300 mt-0.5 flex-wrap">
+            <span id="selOwnerName">—</span>
+            <span id="selStatusTag" class="px-1.5 py-0.2 rounded bg-slate-700/70 text-slate-200 text-[10px]">未選區</span>
+            <span id="buffTag" class="hidden px-1.5 py-0.2 rounded bg-amber-500/20 text-amber-300 border border-amber-400/30 text-[10px]"></span>
+          </div>
+        </div>
+        <div class="text-right shrink-0">
+          <div id="selHpText" class="text-xs sm:text-sm font-black tabular-nums text-white">— / —</div>
+          <div class="text-[10px] text-slate-400">區防血量</div>
+        </div>
+      </div>
+
+      <div class="w-full h-2.5 bg-slate-800/90 rounded-full overflow-hidden border border-slate-700/60">
+        <div id="selHpBar" class="h-full bg-gradient-to-r from-sky-500 to-cyan-300 transition-all duration-100" style="width: 0%;"></div>
+      </div>
+
+      <button id="btnAction" disabled class="tap-btn w-full py-2.5 sm:py-3 rounded-2xl font-black text-xs sm:text-sm tracking-wide shadow-lg bg-slate-700 text-slate-400 cursor-not-allowed">
+        請先選擇接壤的領土
+      </button>
+    </div>
+  </div>
+
+  <!-- 側邊選單抽屜 -->
+  <aside id="menuDrawer" class="fixed top-0 right-0 bottom-0 w-[82vw] max-w-xs z-40 glass border-l border-slate-700/70 transform translate-x-full transition-transform duration-200 flex flex-col p-4 gap-2 overflow-y-auto no-scrollbar">
+    <div class="flex items-center justify-between mb-1">
+      <div>
+        <h3 class="text-base font-black text-white">戰術選單</h3>
+        <div id="drawerVersion" class="text-[10px] text-sky-300 font-bold">v2.2.22 正式版</div>
+      </div>
+      <button id="btnCloseMenu" class="p-1.5 rounded-lg hover:bg-slate-800 text-slate-300 font-bold">✕</button>
+    </div>
+
+    <button id="mFaction" class="w-full text-left px-3 py-2.5 rounded-xl bg-slate-800/70 hover:bg-slate-700/80 text-xs font-bold">🚩 切換家鄉陣營</button>
+    <button id="mServer" class="w-full text-left px-3 py-2.5 rounded-xl bg-slate-800/70 hover:bg-slate-700/80 text-xs font-bold">🌐 分流切換（S1～S9）</button>
+    <button id="mDaily" class="w-full text-left px-3 py-2.5 rounded-xl bg-slate-800/70 hover:bg-slate-700/80 text-xs font-bold">🎁 每日登入（24HR 領 15 分鐘效果）</button>
+    <button id="mPass" class="w-full text-left px-3 py-2.5 rounded-xl bg-slate-800/70 hover:bg-slate-700/80 text-xs font-bold">🎫 賽季通行證（免費 / VIP）</button>
+    <button id="mSouvenir" class="w-full text-left px-3 py-2.5 rounded-xl bg-slate-800/70 hover:bg-slate-700/80 text-xs font-bold">🍱 強化版土產卡（100 種｜每日 1 抽）</button>
+    <button id="mSave" class="w-full text-left px-3 py-2.5 rounded-xl bg-slate-800/70 hover:bg-slate-700/80 text-xs font-bold">💾 上傳／下載遊玩進度</button>
+    <button id="mRedeem" class="w-full text-left px-3 py-2.5 rounded-xl bg-slate-800/70 hover:bg-slate-700/80 text-xs font-bold">🔑 兌換代碼／贊助方案</button>
+    <button id="mChangelog" class="w-full text-left px-3 py-2.5 rounded-xl bg-slate-800/70 hover:bg-slate-700/80 text-xs font-bold">📜 更新日誌（含歷史版本）</button>
+    <button id="mAch" class="w-full text-left px-3 py-2.5 rounded-xl bg-slate-800/70 hover:bg-slate-700/80 text-xs font-bold">🏅 成就系統（20 種）</button>
+    <button id="mChat" class="w-full text-left px-3 py-2.5 rounded-xl bg-slate-800/70 hover:bg-slate-700/80 text-xs font-bold">💬 戰地喊話室（10 分鐘清除）</button>
+    <button id="mDev" class="w-full text-left px-3 py-2.5 rounded-xl bg-slate-800/70 hover:bg-slate-700/80 text-xs font-bold text-amber-300">🛠️ 開發人員控制台</button>
+    <a href="https://www.instagram.com/" target="_blank" rel="noopener noreferrer"
+       class="w-full text-center px-3 py-2.5 rounded-xl bg-gradient-to-r from-pink-500 to-amber-500 text-white text-xs font-black mt-1">
+      📸 官方 IG｜作者：CT-17
+    </a>
+  </aside>
+
+  <!-- 通用 Modal -->
+  <div id="modalOverlay" class="hidden fixed inset-0 z-50 bg-slate-950/85 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="glass rounded-3xl w-full max-w-lg max-h-[86vh] flex flex-col p-5 border border-slate-600/40">
+      <div class="flex items-center justify-between mb-3">
+        <h3 id="modalTitle" class="text-base sm:text-lg font-black text-white">視窗</h3>
+        <button id="modalClose" class="p-1.5 rounded-lg hover:bg-slate-800 text-slate-300 font-bold">✕</button>
+      </div>
+      <div id="modalBody" class="flex-1 overflow-y-auto no-scrollbar text-xs sm:text-sm text-slate-200 space-y-3"></div>
+    </div>
+  </div>
+
+  <!-- 陣營選擇 Modal -->
+  <div id="factionModal" class="hidden fixed inset-0 z-50 bg-slate-950/90 backdrop-blur-md flex items-center justify-center p-4">
+    <div class="glass rounded-3xl w-full max-w-2xl max-h-[88vh] flex flex-col p-5 border border-slate-600/40">
+      <div class="text-center mb-3">
+        <div class="inline-block px-2.5 py-0.5 rounded-full bg-sky-500/20 text-sky-300 border border-sky-400/30 text-[11px] font-bold mb-1">v2.2.22 正式版</div>
+        <h2 class="text-xl sm:text-2xl font-black text-white">選擇你的家鄉陣營</h2>
+        <p class="text-xs text-slate-300 mt-1">紅框為接壤可攻敵區，支援跨海攻打蘭嶼、綠島、小琉球、澎湖、金門、連江。</p>
+      </div>
+      <div id="factionGrid" class="grid grid-cols-3 sm:grid-cols-4 md:grid-cols-5 gap-2 overflow-y-auto no-scrollbar py-2"></div>
+      <div class="mt-3 pt-3 border-t border-slate-700/60 flex items-center justify-between text-[11px] text-slate-400">
+        <span>作者：CT-17</span>
+        <button id="btnCancelFaction" class="hidden px-3 py-1.5 rounded-xl bg-slate-800 text-slate-200 font-bold hover:bg-slate-700">取消</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Toast 提示 -->
+  <div id="toast" class="fixed top-24 left-1/2 -translate-x-1/2 z-[60] pointer-events-none opacity-0 transition-opacity duration-200 glass px-4 py-2 rounded-full text-xs font-bold text-amber-200"></div>
+
+  <script>
+    (() => {
+      'use strict';
+
+      const APP_VERSION = 'v2.2.22 正式版';
+      const PLUS_VERSION = 'v2.3.1-PLUS';
+      const STORAGE_KEY = 'tw368_war_v227';
+      const SEASON_DURATION_MS = 60 * 60 * 1000; // 1 小時一季
+      const DAILY_LOGIN_COOLDOWN_MS = 24 * 60 * 60 * 1000; // 24 小時
+
+      const FACTIONS = [
+        { id: 'kl', name: '基隆', full: '基隆市', color: '#38bdf8', cx: 121.74, cy: 25.13 },
+        { id: 'tp', name: '北市', full: '臺北市', color: '#f43f5e', cx: 121.56, cy: 25.04 },
+        { id: 'ntpc', name: '新北', full: '新北市', color: '#60a5fa', cx: 121.46, cy: 25.01 },
+        { id: 'ty', name: '桃園', full: '桃園市', color: '#fb923c', cx: 121.30, cy: 24.99 },
+        { id: 'hc', name: '竹市', full: '新竹市', color: '#22d3ee', cx: 120.96, cy: 24.81 },
+        { id: 'hcc', name: '竹縣', full: '新竹縣', color: '#2dd4bf', cx: 121.02, cy: 24.83 },
+        { id: 'ml', name: '苗栗', full: '苗栗縣', color: '#a78bfa', cx: 120.82, cy: 24.56 },
+        { id: 'tc', name: '台中', full: '臺中市', color: '#f59e0b', cx: 120.67, cy: 24.15 },
+        { id: 'ch', name: '彰化', full: '彰化縣', color: '#84cc16', cx: 120.54, cy: 24.08 },
+        { id: 'nt', name: '南投', full: '南投縣', color: '#10b981', cx: 120.98, cy: 23.91 },
+        { id: 'yl', name: '雲林', full: '雲林縣', color: '#eab308', cx: 120.43, cy: 23.71 },
+        { id: 'cy', name: '嘉市', full: '嘉義市', color: '#f472b6', cx: 120.45, cy: 23.48 },
+        { id: 'cyc', name: '嘉縣', full: '嘉義縣', color: '#c084fc', cx: 120.29, cy: 23.46 },
+        { id: 'tn', name: '台南', full: '臺南市', color: '#ef4444', cx: 120.22, cy: 23.00 },
+        { id: 'kh', name: '高雄', full: '高雄市', color: '#0ea5e9', cx: 120.31, cy: 22.63 },
+        { id: 'pt', name: '屏東', full: '屏東縣', color: '#14b8a6', cx: 120.49, cy: 22.67 },
+        { id: 'il', name: '宜蘭', full: '宜蘭縣', color: '#4ade80', cx: 121.75, cy: 24.75 },
+        { id: 'hl', name: '花蓮', full: '花蓮縣', color: '#fb7185', cx: 121.60, cy: 23.99 },
+        { id: 'tt', name: '台東', full: '臺東縣', color: '#a3e635', cx: 121.14, cy: 22.76 },
+        { id: 'ph', name: '澎湖', full: '澎湖縣', color: '#34d399', cx: 119.57, cy: 23.57 },
+        { id: 'km', name: '金門', full: '金門縣', color: '#fcd34d', cx: 118.32, cy: 24.44 },
+        { id: 'lj', name: '連江', full: '連江縣', color: '#818cf8', cx: 119.95, cy: 26.16 }
+      ];
+      const FACTION_MAP = new Map(FACTIONS.map(f => [f.id, f]));
+
+      const CHANGELOG = [
+        { ver: 'v2.2.22 正式版', tag: '目前版本', items: ['賽季時間調整為 1 小時（60 分鐘一季即時倒數）', '同步更新系統版本標籤與倒數計時器顯示', '修復與優化倒數狀態同步'] },
+        { ver: 'v2.2.21 正式版', tag: '歷史版本', items: ['土產卡擴充至 100 種台灣各地名產', '土產卡改為「每日限抽 1 次」（移除五連抽，與現實日期同步重置）', '修復選單文字與每日跨天狀態同步問題'] },
+        { ver: 'v2.2.17 正式版', tag: '歷史版本', items: ['修復下載存檔 Blob URL 提前釋放 Bug', '新增「每日登入」按鈕（每過 24 小時領取 15 分鐘隨機效果）', '修復蘭嶼、綠島、小琉球無法點擊與攻打的問題', '修復嚴格「只能攻打鄰近接壤土地」規則與紅框提示', '完整修復畫面空白與 HTML 結構遺失問題'] },
+        { ver: 'v2.2.11 正式版', tag: '歷史版本', items: ['新增賽季免費 Pass 與 VIP Pass（VIPIGET），每日各 5 個任務', '升級隨機獲得 10 種效果（持續 10 分鐘）'] },
+        { ver: 'v2.2.9 正式版', tag: '歷史版本', items: ['修正高解析度螢幕（DPR > 1）地圖點擊偏移', '縮小地圖文字避免遮擋地形', '新增開發人員控制台 15 項功能（A12356789tw）'] },
+        { ver: 'v2.2.7 正式版', tag: '歷史版本', items: ['新增 20 種成就系統與戰地喊話室檢舉機制'] },
+        { ver: 'v2.2.0 正式版', tag: '歷史版本', items: ['串接真實台灣 368 鄉鎮市區 TopoJSON 圖資與離線備援'] },
+        { ver: 'v2.1.0 公測版', tag: '歷史版本', items: ['加入分流 S1～S9 概念與安全結帳頁'] },
+        { ver: 'v2.0.0 重大更新', tag: '歷史版本', items: ['全面翻新為玻璃擬態戰術 HUD 介面'] },
+        { ver: 'v1.5.0 內測版', tag: '歷史版本', items: ['加入連擊、爆擊與補血加固機制'] },
+        { ver: 'v1.0.0 初始原型', tag: '歷史版本', items: ['台灣 22 縣市領土爭奪概念誕生'] }
+      ];
+
+      const FREE_PASS_QUESTS = [
+        { id: 'f_click', label: '點擊攻防 20 次', target: 20, key: 'clicks', xp: 40 },
+        { id: 'f_dmg', label: '造成 100 點傷害', target: 100, key: 'dmg', xp: 50 },
+        { id: 'f_heal', label: '補血加固 30 點', target: 30, key: 'heal', xp: 40 },
+        { id: 'f_explore', label: '查看 3 個鄉鎮', target: 3, key: 'explore', xp: 30 },
+        { id: 'f_chat', label: '發送 1 則戰地喊話', target: 1, key: 'chat', xp: 30 }
+      ];
+      const VIP_PASS_QUESTS = [
+        { id: 'v_click', label: '[VIP] 點擊攻防 50 次', target: 50, key: 'clicks', xp: 90 },
+        { id: 'v_dmg', label: '[VIP] 造成 300 點傷害', target: 300, key: 'dmg', xp: 100 },
+        { id: 'v_heal', label: '[VIP] 補血加固 80 點', target: 80, key: 'heal', xp: 80 },
+        { id: 'v_crit', label: '[VIP] 觸發 3 次爆擊', target: 3, key: 'crit', xp: 100 },
+        { id: 'v_cap', label: '[VIP] 攻佔 1 個領土', target: 1, key: 'cap', xp: 120 }
+      ];
+
+      const LEVEL_UP_BUFFS = [
+        { id: 'frenzy', label: '🔥 狂熱衝刺 10 分鐘 (1.5x)' },
+        { id: 'shield', label: '🛡️ 臨時護盾 10 分鐘' },
+        { id: 'double', label: '👑 限時 2x 傷害 10 分鐘' },
+        { id: 'bomb', label: '💥 選區重砲打擊 (-25 HP)' },
+        { id: 'repair', label: '💚 選區緊急修復 (+30 HP)' },
+        { id: 'crit', label: '⚡ 永久爆擊率 +2%' },
+        { id: 'dmg', label: '💪 永久傷害加成 +5%' },
+        { id: 'globalHeal', label: '🌐 全圖我方領土回血 (+10 HP)' },
+        { id: 'xp', label: '✨ 額外通行證經驗 (+50 XP)' },
+        { id: 'weaken', label: '🎯 隨機弱化敵區 (-20 HP)' }
+      ];
+
+      const SOUVENIR_CARDS = [
+        { id: 's01', name: '太陽餅', rarity: 'R', dmg: 1, crit: 0 }, { id: 's02', name: '鳳梨酥', rarity: 'SSR', dmg: 3, crit: 1 },
+        { id: 's03', name: '珍珠奶茶', rarity: 'SSR', dmg: 3, crit: 1 }, { id: 's04', name: '新竹貢丸', rarity: 'R', dmg: 1, crit: 0 },
+        { id: 's05', name: '彰化肉圓', rarity: 'SR', dmg: 2, crit: 0 }, { id: 's06', name: '台南棺材板', rarity: 'SR', dmg: 2, crit: 1 },
+        { id: 's07', name: '宜蘭牛舌餅', rarity: 'R', dmg: 1, crit: 0 }, { id: 's08', name: '金門高粱', rarity: 'SSR', dmg: 4, crit: 1 },
+        { id: 's09', name: '澎湖黑糖糕', rarity: 'SR', dmg: 2, crit: 0 }, { id: 's10', name: '花蓮麻糬', rarity: 'R', dmg: 1, crit: 0 },
+        { id: 's11', name: '台東釋迦', rarity: 'SR', dmg: 2, crit: 1 }, { id: 's12', name: '大甲芋頭酥', rarity: 'SSR', dmg: 3, crit: 1 },
+        { id: 's13', name: '基隆泡泡冰', rarity: 'R', dmg: 1, crit: 0 }, { id: 's14', name: '淡水魚酥', rarity: 'R', dmg: 1, crit: 0 },
+        { id: 's15', name: '嘉義雞肉飯', rarity: 'SR', dmg: 2, crit: 0 }, { id: 's16', name: '高雄旗魚黑輪', rarity: 'R', dmg: 1, crit: 0 },
+        { id: 's17', name: '屏東萬巒豬腳', rarity: 'SSR', dmg: 3, crit: 1 }, { id: 's18', name: '雲林西螺醬油', rarity: 'R', dmg: 1, crit: 0 },
+        { id: 's19', name: '苗栗客家擂茶', rarity: 'SR', dmg: 2, crit: 0 }, { id: 's20', name: '南投日月潭紅茶', rarity: 'SSR', dmg: 3, crit: 1 },
+        { id: 's21', name: '北港大餅', rarity: 'R', dmg: 1, crit: 0 }, { id: 's22', name: '鹿港牛舌餅', rarity: 'R', dmg: 1, crit: 0 },
+        { id: 's23', name: '三峽金牛角', rarity: 'R', dmg: 1, crit: 0 }, { id: 's24', name: '深坑臭豆腐', rarity: 'SR', dmg: 2, crit: 0 },
+        { id: 's25', name: '馬祖老酒麵線', rarity: 'SR', dmg: 2, crit: 1 }, { id: 's26', name: '綠島海草冰', rarity: 'R', dmg: 1, crit: 0 },
+        { id: 's27', name: '小琉球麻花捲', rarity: 'SR', dmg: 2, crit: 0 }, { id: 's28', name: '蘭嶼飛魚乾', rarity: 'SSR', dmg: 3, crit: 1 },
+        { id: 's29', name: '瑞穗鮮乳', rarity: 'R', dmg: 1, crit: 0 }, { id: 's30', name: '三星蔥抓餅', rarity: 'SR', dmg: 2, crit: 1 },
+        { id: 's31', name: '大溪豆干', rarity: 'R', dmg: 1, crit: 0 }, { id: 's32', name: '桃園拉拉山水蜜桃', rarity: 'SSR', dmg: 3, crit: 1 },
+        { id: 's33', name: '新竹米粉', rarity: 'R', dmg: 1, crit: 0 }, { id: 's34', name: '北埔東方美人茶', rarity: 'SSR', dmg: 3, crit: 1 },
+        { id: 's35', name: '關西仙草', rarity: 'R', dmg: 1, crit: 0 }, { id: 's36', name: '大湖草莓', rarity: 'SR', dmg: 2, crit: 1 },
+        { id: 's37', name: '苑裡藺草帽', rarity: 'R', dmg: 1, crit: 0 }, { id: 's38', name: '三義木雕', rarity: 'SR', dmg: 2, crit: 0 },
+        { id: 's39', name: '台中檸檬餅', rarity: 'R', dmg: 1, crit: 0 }, { id: 's40', name: '豐原鳳梨酥', rarity: 'SR', dmg: 2, crit: 0 },
+        { id: 's41', name: '東勢梨子', rarity: 'R', dmg: 1, crit: 0 }, { id: 's42', name: '清水米糕', rarity: 'SR', dmg: 2, crit: 0 },
+        { id: 's43', name: '大甲奶油酥餅', rarity: 'SSR', dmg: 3, crit: 1 }, { id: 's44', name: '鹿港麵茶', rarity: 'R', dmg: 1, crit: 0 },
+        { id: 's45', name: '員林蜜餞', rarity: 'R', dmg: 1, crit: 0 }, { id: 's46', name: '北斗肉圓', rarity: 'SR', dmg: 2, crit: 0 },
+        { id: 's47', name: '溪湖羊肉爐', rarity: 'SSR', dmg: 3, crit: 1 }, { id: 's48', name: '埔里米粉', rarity: 'R', dmg: 1, crit: 0 },
+        { id: 's49', name: '水里梅子', rarity: 'R', dmg: 1, crit: 0 }, { id: 's50', name: '鹿谷凍頂烏龍茶', rarity: 'SSR', dmg: 3, crit: 1 },
+        { id: 's51', name: '集集山蕉', rarity: 'R', dmg: 1, crit: 0 }, { id: 's52', name: '古坑咖啡', rarity: 'SR', dmg: 2, crit: 1 },
+        { id: 's53', name: '斗六文旦', rarity: 'R', dmg: 1, crit: 0 }, { id: 's54', name: '西螺麻糬', rarity: 'R', dmg: 1, crit: 0 },
+        { id: 's55', name: '虎尾毛巾', rarity: 'R', dmg: 1, crit: 0 }, { id: 's56', name: '民雄肉包', rarity: 'R', dmg: 1, crit: 0 },
+        { id: 's57', name: '阿里山烏龍茶', rarity: 'SSR', dmg: 4, crit: 1 }, { id: 's58', name: '嘉義方塊酥', rarity: 'R', dmg: 1, crit: 0 },
+        { id: 's59', name: '新港飴', rarity: 'R', dmg: 1, crit: 0 }, { id: 's60', name: '布袋蚵仔', rarity: 'SR', dmg: 2, crit: 0 },
+        { id: 's61', name: '台南牛肉湯', rarity: 'SSR', dmg: 4, crit: 1 }, { id: 's62', name: '安平蝦餅', rarity: 'R', dmg: 1, crit: 0 },
+        { id: 's63', name: '麻豆文旦', rarity: 'R', dmg: 1, crit: 0 }, { id: 's64', name: '玉井芒果乾', rarity: 'SR', dmg: 2, crit: 1 },
+        { id: 's65', name: '關廟鳳梨', rarity: 'R', dmg: 1, crit: 0 }, { id: 's66', name: '善化牛肉', rarity: 'SR', dmg: 2, crit: 0 },
+        { id: 's67', name: '台南擔仔麵', rarity: 'SR', dmg: 2, crit: 0 }, { id: 's68', name: '台南碗粿', rarity: 'R', dmg: 1, crit: 0 },
+        { id: 's69', name: '高雄木瓜牛奶', rarity: 'SR', dmg: 2, crit: 1 }, { id: 's70', name: '岡山羊肉', rarity: 'SR', dmg: 2, crit: 0 },
+        { id: 's71', name: '美濃板條', rarity: 'R', dmg: 1, crit: 0 }, { id: 's72', name: '旗山香蕉', rarity: 'R', dmg: 1, crit: 0 },
+        { id: 's73', name: '燕巢芭樂', rarity: 'R', dmg: 1, crit: 0 }, { id: 's74', name: '大樹玉荷包', rarity: 'SSR', dmg: 3, crit: 1 },
+        { id: 's75', name: '東港黑鮪魚', rarity: 'SSR', dmg: 4, crit: 1 }, { id: 's76', name: '東港櫻花蝦', rarity: 'SR', dmg: 2, crit: 1 },
+        { id: 's77', name: '枋山愛文芒果', rarity: 'SR', dmg: 2, crit: 0 }, { id: 's78', name: '恆春洋蔥', rarity: 'R', dmg: 1, crit: 0 },
+        { id: 's79', name: '潮州冷熱冰', rarity: 'R', dmg: 1, crit: 0 }, { id: 's80', name: '礁溪溫泉蛋', rarity: 'R', dmg: 1, crit: 0 },
+        { id: 's81', name: '羅東包心粉圓', rarity: 'SR', dmg: 2, crit: 0 }, { id: 's82', name: '宜蘭鴨賞', rarity: 'SR', dmg: 2, crit: 1 },
+        { id: 's83', name: '宜蘭蜜餞', rarity: 'R', dmg: 1, crit: 0 }, { id: 's84', name: '花蓮扁食', rarity: 'SR', dmg: 2, crit: 0 },
+        { id: 's85', name: '花蓮剝皮辣椒', rarity: 'SR', dmg: 2, crit: 1 }, { id: 's86', name: '花蓮薯', rarity: 'R', dmg: 1, crit: 0 },
+        { id: 's87', name: '壽豐西瓜', rarity: 'R', dmg: 1, crit: 0 }, { id: 's88', name: '池上便當', rarity: 'SSR', dmg: 3, crit: 1 },
+        { id: 's89', name: '初鹿鮮奶', rarity: 'SR', dmg: 2, crit: 0 }, { id: 's90', name: '台東洛神花', rarity: 'R', dmg: 1, crit: 0 },
+        { id: 's91', name: '成功旗魚', rarity: 'SR', dmg: 2, crit: 1 }, { id: 's92', name: '關山米', rarity: 'R', dmg: 1, crit: 0 },
+        { id: 's93', name: '澎湖仙人掌冰', rarity: 'SR', dmg: 2, crit: 0 }, { id: 's94', name: '澎湖干貝醬', rarity: 'SSR', dmg: 3, crit: 1 },
+        { id: 's95', name: '澎湖花生酥', rarity: 'R', dmg: 1, crit: 0 }, { id: 's96', name: '金門貢糖', rarity: 'SR', dmg: 2, crit: 0 },
+        { id: 's97', name: '金門菜刀', rarity: 'SSR', dmg: 4, crit: 1 }, { id: 's98', name: '金門一條根', rarity: 'R', dmg: 1, crit: 0 },
+        { id: 's99', name: '馬祖繼光餅', rarity: 'R', dmg: 1, crit: 0 }, { id: 's100', name: '馬祖藍眼淚紀念幣', rarity: 'SSR', dmg: 4, crit: 1 }
+      ];
+
+      const ACHIEVEMENTS = [
+        { id: 'a1', name: '新兵報到', desc: '完成首次點擊' }, { id: 'a2', name: '破百連擊', desc: '累計點擊達 100' },
+        { id: 'a3', name: '千錘百鍊', desc: '累計點擊達 1,000' }, { id: 'a4', name: '首戰告捷', desc: '首次攻佔領土' },
+        { id: 'a5', name: '開疆闢土', desc: '累計攻佔 5 區' }, { id: 'a6', name: '戰略大師', desc: '累計攻佔 20 區' },
+        { id: 'a7', name: '守家英雄', desc: '累計補血 100' }, { id: 'a8', name: '銅牆鐵壁', desc: '累計補血 500' },
+        { id: 'a9', name: '火力全開', desc: '累計傷害 500' }, { id: 'a10', name: '毀滅打擊', desc: '累計傷害 2,000' },
+        { id: 'a11', name: '幸運一擊', desc: '首次觸發爆擊' }, { id: 'a12', name: '暴擊之王', desc: '累計爆擊 25 次' },
+        { id: 'a13', name: '戰地記者', desc: '發送 1 則喊話' }, { id: 'a14', name: '秩序守護者', desc: '檢舉 1 則留言' },
+        { id: 'a15', name: '探索者', desc: '查看 10 個鄉鎮' }, { id: 'a16', name: '分流旅人', desc: '切換過分流' },
+        { id: 'a17', name: '美食家', desc: '收集 3 種土產卡' }, { id: 'a18', name: 'VIP 成員', desc: '解鎖 VIP Pass' },
+        { id: 'a19', name: '存檔達人', desc: '匯出過一次存檔' }, { id: 'a20', name: '賽季老兵', desc: '維持零作弊紀錄' }
+      ];
+
+      function todayStr() { return new Date().toISOString().slice(0, 10); }
+      function escapeHtml(s) {
+        return String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+      }
+
+      let state = {
+        factionId: null, serverId: 1, clicks: 0, dmg: 0, heal: 0, caps: 0, crits: 0,
+        paid2x: false, plusMode: false, devMode: false, vipPass: false,
+        passXp: 0, passLv: 1, lastLvBuff: '尚未獲得',
+        dailyDate: todayStr(), daily: { clicks: 0, dmg: 0, heal: 0, explore: 0, chat: 0, crit: 0, cap: 0 },
+        claimed: {}, souvenirs: {}, permDmgPct: 0, permCritPct: 0,
+        frenzyUntil: 0, shieldUntil: 0, doubleUntil: 0, lastDailyLoginAt: 0, lastSouvenirDrawDate: '',
+        explored: {}, ach: {}
+      };
+
+      try {
+        const raw = localStorage.getItem(STORAGE_KEY);
+        if (raw) state = { ...state, ...JSON.parse(raw) };
+      } catch (_) {}
+
+      function ensureDailyReset() {
+        const td = todayStr();
+        if (state.dailyDate !== td) {
+          state.dailyDate = td;
+          state.daily = { clicks: 0, dmg: 0, heal: 0, explore: 0, chat: 0, crit: 0, cap: 0 };
+          state.claimed = {};
+          saveState();
+        }
+      }
+      ensureDailyReset();
+
+      function saveState() {
+        try { localStorage.setItem(STORAGE_KEY, JSON.stringify(state)); } catch (_) {}
+      }
+
+      function addDailyStat(key, val = 1) {
+        ensureDailyReset();
+        state.daily[key] = (state.daily[key] || 0) + val;
+      }
+
+      function getSouvenirBonus() {
+        if (!state.plusMode) return { dmg: 0, crit: 0 };
+        let dmg = 0, crit = 0;
+        for (const [id, cnt] of Object.entries(state.souvenirs || {})) {
+          const card = SOUVENIR_CARDS.find(c => c.id === id);
+          if (card) { dmg += card.dmg * cnt; crit += card.crit * cnt; }
+        }
+        return { dmg, crit };
+      }
+
+      function showToast(msg) {
+        const el = document.getElementById('toast');
+        el.textContent = msg;
+        el.style.opacity = '1';
+        clearTimeout(showToast._t);
+        showToast._t = setTimeout(() => { el.style.opacity = '0'; }, 2100);
+      }
+
+      function addTicker(msg) {
+        const box = document.getElementById('tickerBox');
+        if (box) box.innerHTML = `<span class="ticker-item truncate">${msg}</span>`;
+      }
+
+      // 跨分頁分流獨立同步
+      let syncChan = null;
+      const peers = new Map();
+      const myPeerId = 'p_' + Math.random().toString(36).slice(2, 9);
+
+      function initSyncChannel() {
+        if (syncChan) { try { syncChan.close(); } catch (_) {} }
+        if (!('BroadcastChannel' in window)) return;
+        syncChan = new BroadcastChannel(`tw368_sync_s${state.serverId}`);
+        syncChan.onmessage = (e) => {
+          const d = e.data || {};
+          if (d.type === 'ping') {
+            peers.set(d.id, Date.now());
+            updateOnlineCount();
+          } else if (d.type === 'tile' && d.tileId) {
+            const t = tiles.find(x => x.id === d.tileId);
+            if (t) { t.owner = d.owner; t.hp = d.hp; }
+          }
+        };
+      }
+      function updateOnlineCount() {
+        const now = Date.now();
+        for (const [k, v] of peers.entries()) { if (now - v > 9000) peers.delete(k); }
+        document.getElementById('onlineCount').textContent = String(1 + peers.size);
+      }
+      setInterval(() => {
+        if (syncChan) syncChan.postMessage({ type: 'ping', id: myPeerId });
+        updateOnlineCount();
+      }, 3000);
+
+      // 畫布與真實台灣 368 地圖載入
+      const canvas = document.getElementById('gameCanvas');
+      const ctx = canvas.getContext('2d');
+      let viewW = window.innerWidth, viewH = window.innerHeight, dpr = Math.min(window.devicePixelRatio || 1, 2);
+      const cam = { x: 0, y: 0, zoom: 1, targetX: 0, targetY: 0, targetZoom: 1 };
+      let tiles = [];
+      let selectedId = null;
+      let isTownMode = true;
+      let floatTexts = [];
+      let chatLogs = [{ author: '系統', text: '歡迎來到台灣 368 領土戰！喊話 10 分鐘後自動清除。', reports: 0, ts: Date.now() }];
+
+      function resizeCanvas() {
+        viewW = window.innerWidth; viewH = window.innerHeight;
+        dpr = Math.min(window.devicePixelRatio || 1, 2);
+        canvas.width = Math.floor(viewW * dpr);
+        canvas.height = Math.floor(viewH * dpr);
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      }
+
+      function countyNameToFactionId(name) {
+        for (const f of FACTIONS) {
+          if (name.includes(f.name) || name.includes(f.full.replace('臺', '台')) || name.includes(f.full)) return f.id;
+        }
+        return 'tc';
+      }
+
+      function projectLonLat(lon, lat) {
+        // 以台灣中心 (120.95, 23.6) 做等距投影
+        const x = (lon - 120.95) * 180;
+        const y = -(lat - 23.6) * 195;
+        return [x, y];
+      }
+
+      function buildTilePath(rings) {
+        const path = new Path2D();
+        let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
+        for (const ring of rings) {
+          ring.forEach(([lon, lat], i) => {
+            const [x, y] = projectLonLat(lon, lat);
+            if (x < minX) minX = x; if (x > maxX) maxX = x;
+            if (y < minY) minY = y; if (y > maxY) maxY = y;
+            if (i === 0) path.moveTo(x, y); else path.lineTo(x, y);
+          });
+          path.closePath();
+        }
+        return { path, bbox: { minX, maxX, minY, maxY }, cx: (minX + maxX) / 2, cy: (minY + maxY) / 2 };
+      }
+
+      async function loadRealTaiwanMap() {
+        try {
+          const ctrl = new AbortController();
+          const timer = setTimeout(() => ctrl.abort(), 5000);
+          const res = await fetch('https://cdn.jsdelivr.net/npm/taiwan-atlas/towns-10t.json', { signal: ctrl.signal });
+          clearTimeout(timer);
+          if (!res.ok) throw new Error('HTTP error');
+          const topo = await res.json();
+          const objKey = Object.keys(topo.objects)[0];
+          const fc = topojson.feature(topo, topo.objects[objKey]);
+          tiles = [];
+          fc.features.forEach((ft, idx) => {
+            const p = ft.properties || {};
+            const county = p.COUNTYNAME || p.county || '台灣';
+            const town = p.TOWNNAME || p.name || `區${idx + 1}`;
+            const fid = countyNameToFactionId(county);
+            const geom = ft.geometry;
+            const rings = [];
+            if (geom.type === 'Polygon') rings.push(...geom.coordinates);
+            else if (geom.type === 'MultiPolygon') geom.coordinates.forEach(poly => rings.push(...poly));
+            const geo = buildTilePath(rings);
+            tiles.push({
+              id: p.TOWNCODE || `t_${idx}`,
+              county, name: town, owner: fid,
+              hp: 100, maxHp: 100,
+              path: geo.path, bbox: geo.bbox, cx: geo.cx, cy: geo.cy,
+              isIsland: /蘭嶼|綠島|琉球|澎湖|金門|連江|馬祖|東引|莒光|望安|七美|白沙|西嶼|湖西/.test(town + county)
+            });
+          });
+          isTownMode = true;
+          addTicker('✅ 已載入真實台灣 368 鄉鎮市區地圖！');
+        } catch (_) {
+          loadFallbackMap();
+        }
+        fitAll();
+        updateLeader();
+      }
+
+      function loadFallbackMap() {
+        tiles = FACTIONS.map((f, i) => {
+          const [cx, cy] = projectLonLat(f.cx, f.cy);
+          const r = 24;
+          const path = new Path2D();
+          path.arc(cx, cy, r, 0, Math.PI * 2);
+          return {
+            id: `fb_${f.id}`, county: f.full, name: f.name, owner: f.id,
+            hp: 100, maxHp: 100, path,
+            bbox: { minX: cx - r, maxX: cx + r, minY: cy - r, maxY: cy + r },
+            cx, cy, isIsland: /澎湖|金門|連江/.test(f.name)
+          };
+        });
+        isTownMode = false;
+        addTicker('⚠️ 目前使用離線 22 縣市地圖（支援蘭嶼/離島概念）');
+      }
+
+      function fitAll() {
+        cam.targetX = -15; cam.targetY = 0;
+        cam.targetZoom = Math.min(viewW / 650, viewH / 760) * 0.92;
+        if (!Number.isFinite(cam.targetZoom) || cam.targetZoom < 0.25) cam.targetZoom = 0.7;
+      }
+
+      function goHome() {
+        const own = tiles.filter(t => t.owner === state.factionId);
+        if (!own.length) return fitAll();
+        cam.targetX = own.reduce((s, t) => s + t.cx, 0) / own.length;
+        cam.targetY = own.reduce((s, t) => s + t.cy, 0) / own.length;
+        cam.targetZoom = isTownMode ? 1.8 : 1.1;
+      }
+
+      function screenToWorld(sx, sy) {
+        return { x: (sx - viewW / 2) / cam.zoom + cam.x, y: (sy - viewH / 2) / cam.zoom + cam.y };
+      }
+
+      function findTileAt(wx, wy) {
+        // 先精準檢查多邊形命中
+        ctx.save();
+        ctx.setTransform(1, 0, 0, 1, 0, 0);
+        for (let i = tiles.length - 1; i >= 0; i--) {
+          const t = tiles[i];
+          if (wx < t.bbox.minX || wx > t.bbox.maxX || wy < t.bbox.minY || wy > t.bbox.maxY) continue;
+          if (ctx.isPointInPath(t.path, wx, wy)) { ctx.restore(); return t; }
+        }
+        ctx.restore();
+        // 離島最小點擊半徑保護（蘭嶼、綠島、小琉球等）
+        let best = null, bestD = Infinity;
+        const hitPad = 24 / Math.max(0.4, cam.zoom);
+        for (const t of tiles) {
+          if (!t.isIsland) continue;
+          const d = Math.hypot(wx - t.cx, wy - t.cy);
+          if (d <= hitPad && d < bestD) { bestD = d; best = t; }
+        }
+        return best;
+      }
+
+      function getSelectedTile() { return tiles.find(t => t.id === selectedId) || null; }
+
+      function isAdjacentToFaction(tile, factionId) {
+        if (!tile || !factionId || tile.owner === factionId) return false;
+        const pad = tile.isIsland ? 95 : (isTownMode ? 4.5 : 32);
+        for (const other of tiles) {
+          if (other.owner !== factionId) continue;
+          const ox = tile.bbox.minX - pad <= other.bbox.maxX && tile.bbox.maxX + pad >= other.bbox.minX;
+          const oy = tile.bbox.minY - pad <= other.bbox.maxY && tile.bbox.maxY + pad >= other.bbox.minY;
+          if (ox && oy) return true;
+        }
+        return false;
+      }
+
+      function hitSelected() {
+        const t = getSelectedTile();
+        if (!t || !state.factionId) return;
+        const now = Date.now();
+        const isMine = t.owner === state.factionId;
+        if (!isMine && !isAdjacentToFaction(t, state.factionId)) {
+          showToast('只能攻打與我方接壤（紅框）的鄰近領土！');
+          return;
+        }
+        const sb = getSouvenirBonus();
+        let mult = (state.paid2x ? 2 : 1) * (state.frenzyUntil > now ? 1.5 : 1) * (state.doubleUntil > now ? 2 : 1) * (1 + state.permDmgPct / 100);
+        const critChance = 0.08 + (state.permCritPct + sb.crit) / 100;
+        const isCrit = Math.random() < critChance;
+        if (isCrit) { mult *= 2; state.crits++; addDailyStat('crit', 1); }
+        const amt = Math.round((8 + sb.dmg) * mult);
+
+        state.clicks++; addDailyStat('clicks', 1);
+        if (isMine) {
+          t.hp = Math.min(t.maxHp, t.hp + amt);
+          state.heal += amt; addDailyStat('heal', amt);
+          floatTexts.push({ x: t.cx, y: t.cy, text: `+${amt}`, color: '#4ade80', life: 0.7 });
+        } else {
+          t.hp = Math.max(0, t.hp - amt);
+          state.dmg += amt; addDailyStat('dmg', amt);
+          floatTexts.push({ x: t.cx, y: t.cy, text: isCrit ? `爆擊 -${amt}!` : `-${amt}`, color: isCrit ? '#fde047' : '#fda4af', life: 0.8 });
+          if (t.hp <= 0) {
+            t.owner = state.factionId;
+            t.hp = 60;
+            state.caps++; addDailyStat('cap', 1);
+            addTicker(`🚩 恭喜！攻下 <b>${t.county} ${t.name}</b>！`);
+            updateLeader();
+          }
+        }
+        if (syncChan) syncChan.postMessage({ type: 'tile', tileId: t.id, owner: t.owner, hp: t.hp });
+        saveState();
+        updateHUD();
+        updateSelectedUI();
+      }
+
+      function updateLeader() {
+        const cnt = {};
+        for (const t of tiles) cnt[t.owner] = (cnt[t.owner] || 0) + 1;
+        let top = FACTIONS[0], max = -1;
+        for (const f of FACTIONS) { if ((cnt[f.id] || 0) > max) { max = cnt[f.id] || 0; top = f; } }
+        document.getElementById('leaderLabel').textContent = `${top.name} (${max})`;
+      }
+
+      function updateHUD() {
+        const f = state.factionId ? FACTION_MAP.get(state.factionId) : null;
+        document.getElementById('playerFactionName').textContent = f ? f.full : '尚未選擇';
+        document.getElementById('playerFactionDot').style.backgroundColor = f ? f.color : '#64748b';
+        document.getElementById('totalClicks').textContent = state.clicks.toLocaleString();
+        document.getElementById('serverLabel').textContent = `S${state.serverId}`;
+        document.getElementById('plusBadge').classList.toggle('hidden', !state.plusMode);
+        const verText = state.plusMode ? PLUS_VERSION : APP_VERSION;
+        document.getElementById('btnVersionPill').textContent = verText;
+        document.getElementById('drawerVersion').textContent = verText;
+        const canDaily = (Date.now() - (state.lastDailyLoginAt || 0)) >= DAILY_LOGIN_COOLDOWN_MS;
+        document.getElementById('dailyDot').classList.toggle('hidden', !canDaily);
+      }
+
+      function updateSelectedUI() {
+        const t = getSelectedTile();
+        const btn = document.getElementById('btnAction');
+        const buffTag = document.getElementById('buffTag');
+        const now = Date.now();
+        const buffs = [];
+        if (state.frenzyUntil > now) buffs.push(`狂熱 ${Math.ceil((state.frenzyUntil - now) / 1000)}s`);
+        if (state.shieldUntil > now) buffs.push(`護盾 ${Math.ceil((state.shieldUntil - now) / 1000)}s`);
+        if (state.doubleUntil > now) buffs.push(`2x ${Math.ceil((state.doubleUntil - now) / 1000)}s`);
+        buffTag.textContent = buffs.join(' · ');
+        buffTag.classList.toggle('hidden', buffs.length === 0);
+
+        if (!t) {
+          document.getElementById('selTitle').textContent = '請點擊地圖上的鄉鎮市區';
+          document.getElementById('selOwnerName').textContent = '—';
+          document.getElementById('selStatusTag').textContent = '未選區';
+          document.getElementById('selHpText').textContent = '— / —';
+          document.getElementById('selHpBar').style.width = '0%';
+          btn.disabled = true; btn.textContent = '請先選擇接壤的領土';
+          btn.className = 'tap-btn w-full py-2.5 sm:py-3 rounded-2xl font-black text-xs sm:text-sm tracking-wide shadow-lg bg-slate-700 text-slate-400 cursor-not-allowed';
+          return;
+        }
+        const owner = FACTION_MAP.get(t.owner) || FACTIONS[0];
+        const isMine = t.owner === state.factionId;
+        const canAttack = !isMine && isAdjacentToFaction(t, state.factionId);
+        document.getElementById('selOwnerDot').style.backgroundColor = owner.color;
+        document.getElementById('selTitle').textContent = `${t.county} ${t.name}`;
+        document.getElementById('selOwnerName').textContent = `歸屬：${owner.full}`;
+        document.getElementById('selStatusTag').textContent = isMine ? '我方' : (canAttack ? '接壤可攻' : '未接壤');
+        document.getElementById('selHpText').textContent = `${Math.ceil(t.hp)} / ${t.maxHp}`;
+        document.getElementById('selHpBar').style.width = `${Math.max(0, Math.min(100, (t.hp / t.maxHp) * 100))}%`;
+        const multi = state.frenzyUntil > now ? ' (1.5x)' : '';
+        if (isMine) {
+          btn.disabled = false; btn.textContent = `🛠️ 連點補血加固${multi}`;
+          btn.className = 'tap-btn w-full py-2.5 sm:py-3 rounded-2xl font-black text-xs sm:text-sm tracking-wide shadow-lg bg-gradient-to-r from-emerald-600 to-teal-500 text-white cursor-pointer';
+        } else if (canAttack) {
+          btn.disabled = false; btn.textContent = `⚔️ 連點進攻扣血${multi}`;
+          btn.className = 'tap-btn w-full py-2.5 sm:py-3 rounded-2xl font-black text-xs sm:text-sm tracking-wide shadow-lg bg-gradient-to-r from-rose-600 to-orange-500 text-white cursor-pointer';
+        } else {
+          btn.disabled = true; btn.textContent = '🔒 只能攻打鄰近（紅框）領土';
+          btn.className = 'tap-btn w-full py-2.5 sm:py-3 rounded-2xl font-black text-xs sm:text-sm tracking-wide shadow-lg bg-slate-700/80 text-slate-300 cursor-not-allowed';
+        }
+      }
+
+      // 渲染迴圈
+      let lastTs = performance.now();
+      function render(now) {
+        const dt = Math.min(0.05, (now - lastTs) / 1000); lastTs = now;
+        cam.x += (cam.targetX - cam.x) * Math.min(1, dt * 12);
+        cam.y += (cam.targetY - cam.y) * Math.min(1, dt * 12);
+        cam.zoom += (cam.targetZoom - cam.zoom) * Math.min(1, dt * 12);
+
+        const bg = ctx.createRadialGradient(viewW * 0.5, viewH * 0.45, 30, viewW * 0.5, viewH * 0.5, Math.max(viewW, viewH));
+        bg.addColorStop(0, '#0f1b33'); bg.addColorStop(1, '#060a12');
+        ctx.fillStyle = bg; ctx.fillRect(0, 0, viewW, viewH);
+
+        ctx.save();
+        ctx.translate(viewW / 2, viewH / 2);
+        ctx.scale(cam.zoom, cam.zoom);
+        ctx.translate(-cam.x, -cam.y);
+
+        for (const t of tiles) {
+          const owner = FACTION_MAP.get(t.owner) || FACTIONS[0];
+          ctx.fillStyle = owner.color;
+          ctx.globalAlpha = 0.45 + (t.hp / t.maxHp) * 0.45;
+          ctx.fill(t.path);
+          ctx.globalAlpha = 1;
+          const isMine = t.owner === state.factionId;
+          const isAdj = !isMine && isAdjacentToFaction(t, state.factionId);
+          ctx.lineWidth = t.id === selectedId ? 2 / cam.zoom : (isAdj ? 1.5 / cam.zoom : (t.isIsland ? 1.2 / cam.zoom : 0.6 / cam.zoom));
+          ctx.strokeStyle = t.id === selectedId ? '#ffffff' : (isAdj ? 'rgba(255, 75, 95, 0.92)' : (t.isIsland ? 'rgba(253, 224, 71, 0.7)' : 'rgba(6,11,20,0.8)'));
+          ctx.stroke(t.path);
+        }
+
+        if (cam.zoom > 1.0) {
+          ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+          ctx.font = `700 ${Math.max(5, 8 / Math.sqrt(cam.zoom))}px "Noto Sans TC", sans-serif`;
+          for (const t of tiles) {
+            ctx.fillStyle = 'rgba(255,255,255,0.85)';
+            ctx.fillText(t.name, t.cx, t.cy);
+          }
+        }
+
+        ctx.font = `900 ${14 / Math.sqrt(cam.zoom)}px "Noto Sans TC", sans-serif`;
+        ctx.textAlign = 'center';
+        for (let i = floatTexts.length - 1; i >= 0; i--) {
+          const ft = floatTexts[i]; ft.life -= dt;
+          if (ft.life <= 0) { floatTexts.splice(i, 1); continue; }
+          ft.y -= 28 * dt / cam.zoom;
+          ctx.globalAlpha = Math.max(0, ft.life / 0.8);
+          ctx.fillStyle = ft.color;
+          ctx.fillText(ft.text, ft.x, ft.y);
+        }
+        ctx.globalAlpha = 1;
+        ctx.restore();
+        requestAnimationFrame(render);
+      }
+
+      // 指標拖曳與雙指縮放
+      let ptrs = new Map(), drag = false, moved = false, lx = 0, ly = 0, lastPinch = null;
+      canvas.addEventListener('pointerdown', e => {
+        canvas.setPointerCapture(e.pointerId);
+        ptrs.set(e.pointerId, { x: e.clientX, y: e.clientY });
+        if (ptrs.size === 1) { drag = true; moved = false; lx = e.clientX; ly = e.clientY; }
+        else if (ptrs.size === 2) {
+          drag = false;
+          const a = Array.from(ptrs.values());
+          lastPinch = Math.hypot(a[0].x - a[1].x, a[0].y - a[1].y);
+        }
+      });
+      canvas.addEventListener('pointermove', e => {
+        if (!ptrs.has(e.pointerId)) return;
+        ptrs.set(e.pointerId, { x: e.clientX, y: e.clientY });
+        if (ptrs.size === 2) {
+          const a = Array.from(ptrs.values());
+          const d = Math.hypot(a[0].x - a[1].x, a[0].y - a[1].y);
+          if (lastPinch) cam.targetZoom = Math.max(0.3, Math.min(8, cam.targetZoom * (d / lastPinch)));
+          lastPinch = d; moved = true; return;
+        }
+        if (drag) {
+          const dx = e.clientX - lx, dy = e.clientY - ly;
+          if (Math.hypot(dx, dy) > 4) moved = true;
+          cam.targetX -= dx / cam.zoom; cam.targetY -= dy / cam.zoom;
+          cam.x = cam.targetX; cam.y = cam.targetY;
+          lx = e.clientX; ly = e.clientY;
+        }
+      });
+      function upPtr(e) {
+        if (!ptrs.has(e.pointerId)) return;
+        ptrs.delete(e.pointerId);
+        if (ptrs.size < 2) lastPinch = null;
+        if (!moved && ptrs.size === 0) {
+          const w = screenToWorld(e.clientX, e.clientY);
+          const t = findTileAt(w.x, w.y);
+          if (t) {
+            if (selectedId === t.id) hitSelected();
+            else {
+              selectedId = t.id;
+              if (!state.explored[t.id]) { state.explored[t.id] = 1; addDailyStat('explore', 1); }
+              updateSelectedUI();
+            }
+          }
+        }
+        drag = false;
+      }
+      canvas.addEventListener('pointerup', upPtr);
+      canvas.addEventListener('pointercancel', upPtr);
+      canvas.addEventListener('wheel', e => {
+        e.preventDefault();
+        cam.targetZoom = Math.max(0.3, Math.min(8, cam.targetZoom * (e.deltaY < 0 ? 1.18 : 0.85)));
+      }, { passive: false });
+
+      // 通用視窗控制
+      function openModal(title, html) {
+        document.getElementById('modalTitle').textContent = title;
+        document.getElementById('modalBody').innerHTML = html;
+        document.getElementById('modalOverlay').classList.remove('hidden');
+      }
+      document.getElementById('modalClose').addEventListener('click', () => document.getElementById('modalOverlay').classList.add('hidden'));
+
+      function openFactionModal(allowCancel) {
+        const grid = document.getElementById('factionGrid');
+        document.getElementById('btnCancelFaction').classList.toggle('hidden', !allowCancel);
+        grid.innerHTML = FACTIONS.map(f => `
+          <button data-fid="${f.id}" class="glass rounded-2xl p-2 flex flex-col items-center gap-1 hover:bg-slate-800 transition">
+            <span class="w-5 h-5 rounded-full" style="background:${f.color}"></span>
+            <span class="text-xs font-black text-white">${f.full}</span>
+          </button>
+        `).join('');
+        grid.querySelectorAll('button').forEach(b => b.addEventListener('click', () => {
+          state.factionId = b.dataset.fid; saveState();
+          document.getElementById('factionModal').classList.add('hidden');
+          updateHUD(); updateSelectedUI(); goHome();
+        }));
+        document.getElementById('factionModal').classList.remove('hidden');
+      }
+
+      function applyRandomLevelBuff(newLv, durationMs = 10 * 60 * 1000) {
+        const buff = LEVEL_UP_BUFFS[Math.floor(Math.random() * LEVEL_UP_BUFFS.length)];
+        const now = Date.now();
+        if (buff.id === 'frenzy') state.frenzyUntil = Math.max(state.frenzyUntil || 0, now) + durationMs;
+        else if (buff.id === 'shield') state.shieldUntil = Math.max(state.shieldUntil || 0, now) + durationMs;
+        else if (buff.id === 'double') state.doubleUntil = Math.max(state.doubleUntil || 0, now) + durationMs;
+        else if (buff.id === 'crit') state.permCritPct = (state.permCritPct || 0) + 2;
+        else if (buff.id === 'dmg') state.permDmgPct = (state.permDmgPct || 0) + 5;
+        else if (buff.id === 'xp') state.passXp += 50;
+        else if (buff.id === 'bomb') { const t = getSelectedTile(); if (t) t.hp = Math.max(1, t.hp - 25); }
+        else if (buff.id === 'repair') { const t = getSelectedTile(); if (t) t.hp = Math.min(t.maxHp, t.hp + 30); }
+        else if (buff.id === 'globalHeal') tiles.forEach(t => { if (t.owner === state.factionId) t.hp = Math.min(t.maxHp, t.hp + 10); });
+        else if (buff.id === 'weaken') { const e = tiles.find(t => t.owner !== state.factionId); if (e) e.hp = Math.max(1, e.hp - 20); }
+        state.lastLvBuff = buff.label;
+        saveState();
+        showToast(`🎁 獲得效果：${buff.label}`);
+        addTicker(`✨ 觸發隨機效果：<b>${buff.label}</b>`);
+      }
+
+      function openDailyLoginModal() {
+        const leftMs = DAILY_LOGIN_COOLDOWN_MS - (Date.now() - (state.lastDailyLoginAt || 0));
+        const canClaim = leftMs <= 0;
+        const hrs = Math.max(0, Math.floor(leftMs / 3600000));
+        const mins = Math.max(0, Math.floor((leftMs % 3600000) / 60000));
+        openModal('🎁 每日登入（現實時間 24HR）', `
+          <div class="p-3 rounded-2xl bg-slate-800/70 text-center space-y-2">
+            <div class="text-sm font-black text-amber-300">${canClaim ? '✅ 今日獎勵可領取！' : `⏳ 距離下次領取還剩 ${hrs} 小時 ${mins} 分`}</div>
+            <div class="text-xs text-slate-300">每次領取立即獲得 <b>15 分鐘隨機效果</b></div>
+            <button id="claimDailyBtn" ${canClaim ? '' : 'disabled'} class="w-full py-2.5 rounded-xl font-black text-xs ${canClaim ? 'bg-amber-500 text-slate-950' : 'bg-slate-700 text-slate-400 cursor-not-allowed'}">
+              ${canClaim ? '領取 15 分鐘隨機效果' : '今日已領取'}
+            </button>
+          </div>
+        `);
+        const btn = document.getElementById('claimDailyBtn');
+        if (btn && canClaim) btn.addEventListener('click', () => {
+          state.lastDailyLoginAt = Date.now();
+          applyRandomLevelBuff(state.passLv, 15 * 60 * 1000);
+          updateHUD(); openDailyLoginModal();
+        });
+      }
+
+      function openPassModal() {
+        ensureDailyReset();
+        const renderQ = (q) => {
+          const cur = Math.min(q.target, state.daily[q.key] || 0);
+          const done = cur >= q.target, cl = !!state.claimed[q.id];
+          return `<div class="p-2.5 rounded-xl bg-slate-800/70 flex items-center justify-between gap-2">
+            <div><div class="font-bold text-white text-xs">${q.label}</div><div class="text-[10px] text-slate-400">${cur}/${q.target} · +${q.xp} XP</div></div>
+            <button data-qid="${q.id}" data-xp="${q.xp}" ${done && !cl ? '' : 'disabled'} class="px-2.5 py-1 rounded-lg text-[10px] font-black ${cl ? 'bg-slate-700 text-slate-400' : (done ? 'bg-emerald-500 text-white' : 'bg-slate-700/60 text-slate-400')}">${cl ? '已領' : (done ? '領取' : '進行中')}</button>
+          </div>`;
+        };
+        openModal('🎫 賽季通行證（免費 / VIP）', `
+          <div class="p-2.5 rounded-xl bg-sky-500/15 border border-sky-400/30 flex justify-between items-center">
+            <div><b>Lv.${state.passLv}</b> · XP ${state.passXp % 100}/100</div>
+            <div class="text-[10px] text-amber-300">${state.vipPass ? '👑 VIP 已解鎖' : '未解鎖 VIP'}</div>
+          </div>
+          <div class="text-[11px] text-amber-200">最近升級效果：<b>${escapeHtml(state.lastLvBuff)}</b>（升級效果持續 10 分鐘）</div>
+          ${!state.vipPass ? `<div class="flex gap-2"><input id="vipInput" placeholder="輸入 VIPIGET 解鎖 VIP" class="flex-1 px-2.5 py-1.5 rounded-lg bg-slate-900 border border-slate-700 text-xs" /><button id="vipUnlockBtn" class="px-3 py-1.5 rounded-lg bg-amber-500 text-slate-950 font-black text-xs">解鎖</button></div>` : ''}
+          <div class="font-black text-sky-300 text-xs">免費 Pass（每日 5 任務）</div>
+          <div class="space-y-1.5">${FREE_PASS_QUESTS.map(renderQ).join('')}</div>
+          ${state.vipPass ? `<div class="font-black text-amber-300 text-xs mt-2">VIP Pass（每日 5 任務）</div><div class="space-y-1.5">${VIP_PASS_QUESTS.map(renderQ).join('')}</div>` : ''}
+        `);
+        const vBtn = document.getElementById('vipUnlockBtn');
+        if (vBtn) vBtn.addEventListener('click', () => {
+          if (document.getElementById('vipInput').value.trim() === 'VIPIGET') {
+            state.vipPass = true; saveState(); showToast('👑 已解鎖 VIP Pass！'); openPassModal();
+          } else showToast('代碼錯誤（提示：VIPIGET）');
+        });
+        document.querySelectorAll('[data-qid]').forEach(b => b.addEventListener('click', () => {
+          const oldLv = state.passLv;
+          state.claimed[b.dataset.qid] = true;
+          state.passXp += Number(b.dataset.xp);
+          state.passLv = 1 + Math.floor(state.passXp / 100);
+          if (state.passLv > oldLv) applyRandomLevelBuff(state.passLv, 10 * 60 * 1000);
+          saveState(); openPassModal();
+        }));
+      }
+
+      function openSouvenirModal() {
+        if (!state.plusMode) {
+          openModal('🍱 強化版土產卡（PLUS 限定）', `
+            <div class="p-4 rounded-2xl bg-amber-500/10 border border-amber-400/30 text-center space-y-2">
+              <div class="text-sm font-black text-amber-300">需啟用 ${PLUS_VERSION} 強化版</div>
+              <div class="text-xs text-slate-300">請至「兌換代碼」輸入強化版代碼 <b>TW_FIGHT_PLUS</b> 後即可完整使用 100 種台灣名產土產卡與每日抽卡加成！</div>
+            </div>
+          `);
+          return;
+        }
+        const sb = getSouvenirBonus();
+        const owned = Object.keys(state.souvenirs || {}).length;
+        const canDrawToday = state.lastSouvenirDrawDate !== todayStr();
+        openModal(`🍱 土產卡圖鑑（${owned}/100｜+${sb.dmg} 傷 +${sb.crit}% 爆擊）`, `
+          <div class="flex flex-col gap-2">
+            <button id="draw1" ${canDrawToday ? '' : 'disabled'} class="w-full py-2.5 rounded-xl font-black text-xs ${canDrawToday ? 'bg-sky-500 text-white' : 'bg-slate-700 text-slate-400 cursor-not-allowed'}">
+              ${canDrawToday ? '🎁 抽 1 張土產卡（今日剩 1 次）' : '✅ 今日已抽過，明天 00:00 重置'}
+            </button>
+          </div>
+          <div class="grid grid-cols-3 gap-1.5 max-h-[52vh] overflow-y-auto no-scrollbar">
+            ${SOUVENIR_CARDS.map(c => {
+              const cnt = state.souvenirs[c.id] || 0;
+              return `<div class="p-2 rounded-xl border ${cnt ? 'bg-slate-800 border-amber-400/40' : 'bg-slate-900/50 border-slate-800 opacity-50'} text-center">
+                <div class="text-[9px] font-black ${c.rarity === 'SSR' ? 'text-amber-300' : (c.rarity === 'SR' ? 'text-purple-300' : 'text-sky-300')}">${c.rarity}</div>
+                <div class="text-[11px] font-bold text-white truncate">${c.name}</div>
+                <div class="text-[9px] text-slate-400">${cnt ? `x${cnt}` : '未獲得'}</div>
+              </div>`;
+            }).join('')}
+          </div>
+        `);
+        const drawBtn = document.getElementById('draw1');
+        if (drawBtn && canDrawToday) {
+          drawBtn.addEventListener('click', () => {
+            const c = SOUVENIR_CARDS[Math.floor(Math.random() * SOUVENIR_CARDS.length)];
+            state.souvenirs[c.id] = (state.souvenirs[c.id] || 0) + 1;
+            state.lastSouvenirDrawDate = todayStr();
+            saveState();
+            showToast(`🎉 抽到 [${c.rarity}] ${c.name}！`);
+            openSouvenirModal();
+          });
+        }
+      }
+
+      function openSaveTransferModal() {
+        openModal('💾 上傳／下載遊玩進度', `
+          <div class="space-y-3">
+            <button id="exportBtn" class="w-full py-2.5 rounded-xl bg-sky-500 text-white font-black text-xs">📥 下載存檔 (.json)</button>
+            <label class="block w-full py-2.5 rounded-xl bg-emerald-600 text-white font-black text-xs text-center cursor-pointer">
+              📤 上傳還原存檔 (.json)
+              <input id="importInput" type="file" accept=".json" class="hidden" />
+            </label>
+          </div>
+        `);
+        document.getElementById('exportBtn').addEventListener('click', () => {
+          try {
+            const payload = { version: APP_VERSION, state, map: tiles.map(t => ({ id: t.id, owner: t.owner, hp: t.hp })) };
+            const blob = new Blob([JSON.stringify(payload)], { type: 'application/json;charset=utf-8' });
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement('a');
+            a.href = url; a.download = `tw368_save_${todayStr()}.json`;
+            document.body.appendChild(a); a.click(); a.remove();
+            setTimeout(() => URL.revokeObjectURL(url), 1500);
+            showToast('✅ 已開始下載存檔');
+          } catch (_) { showToast('下載失敗，請再試一次'); }
+        });
+        document.getElementById('importInput').addEventListener('change', (e) => {
+          const f = e.target.files[0]; if (!f) return;
+          const r = new FileReader();
+          r.onload = () => {
+            try {
+              const data = JSON.parse(r.result);
+              if (data.state) state = { ...state, ...data.state };
+              if (Array.isArray(data.map)) data.map.forEach(m => {
+                const t = tiles.find(x => x.id === m.id);
+                if (t) { t.owner = m.owner; t.hp = m.hp; }
+              });
+              saveState(); updateHUD(); updateSelectedUI(); updateLeader();
+              showToast('✅ 存檔還原成功！');
+            } catch (_) { showToast('存檔格式錯誤'); }
+          };
+          r.readAsText(f);
+        });
+      }
+
+      function openRedeemModal() {
+        openModal('🔑 兌換代碼／贊助方案', `
+          <div class="flex gap-2">
+            <input id="redeemInput" placeholder="輸入代碼（如 VIPIGET / TW_FIGHT_PLUS）" class="flex-1 px-3 py-2 rounded-xl bg-slate-900 border border-slate-700 text-xs" />
+            <button id="redeemBtn" class="px-4 py-2 rounded-xl bg-sky-500 text-white font-black text-xs">兌換</button>
+          </div>
+          <div class="space-y-2 pt-2 border-t border-slate-700/60">
+            <a href="checkout.html?plan=ssr" onclick="try{localStorage.setItem('${STORAGE_KEY}',JSON.stringify(window.__twState||{}));}catch(_){}" class="block p-3 rounded-xl bg-sky-500/15 border border-sky-400/40 font-bold text-xs">💎 SSR 永久贊助包 NT$150（2x 傷害）</a>
+            <a href="checkout.html?plan=plus" class="block p-3 rounded-xl bg-amber-500/15 border border-amber-400/40 font-bold text-xs">👑 全能指揮官禮包 NT$290（2x＋強化版）</a>
+          </div>
+        `);
+        document.getElementById('redeemBtn').addEventListener('click', () => {
+          const code = document.getElementById('redeemInput').value.trim();
+          if (code === 'VIPIGET') { state.vipPass = true; showToast('👑 已解鎖 VIP Pass！'); }
+          else if (code === 'TW_FIGHT_PLUS') { state.plusMode = true; showToast(`🚀 已升級至 ${PLUS_VERSION}！`); }
+          else if (code === 'A12356789tw') { state.devMode = true; showToast('🛠️ 已解鎖開發人員模式！'); }
+          else if (code === 'CT-DEMO-2X' || code === 'Taiwan-gift' || code === 'SUBCT17') { state.paid2x = true; showToast('💎 已啟用永久 2x 加成！'); }
+          else return showToast('無效的兌換代碼');
+          saveState(); updateHUD();
+        });
+      }
+
+      function openChangelogModal() {
+        openModal('📜 更新日誌（完整歷史）', CHANGELOG.map(c => `
+          <div class="p-3 rounded-xl bg-slate-800/70 border border-slate-700/50">
+            <div class="flex items-center justify-between mb-1"><b class="text-white">${c.ver}</b><span class="text-[10px] px-2 py-0.5 rounded-full bg-sky-500/20 text-sky-300">${c.tag}</span></div>
+            <ul class="list-disc list-inside text-[11px] text-slate-300 space-y-0.5">${c.items.map(i => `<li>${i}</li>`).join('')}</ul>
+          </div>
+        `).join(''));
+      }
+
+      function openServerModal() {
+        openModal('🌐 分流切換（S1～S9）', `<div class="grid grid-cols-3 gap-2">${Array.from({ length: 9 }, (_, i) => i + 1).map(n => `
+          <button data-sv="${n}" class="p-3 rounded-xl font-black text-xs ${state.serverId === n ? 'bg-sky-500 text-white' : 'bg-slate-800 text-slate-200'}">S${n}</button>
+        `).join('')}</div>`);
+        document.querySelectorAll('[data-sv]').forEach(b => b.addEventListener('click', () => {
+          state.serverId = Number(b.dataset.sv); saveState(); initSyncChannel(); updateHUD();
+          document.getElementById('modalOverlay').classList.add('hidden');
+          showToast(`已切換至分流 S${state.serverId}`);
+        }));
+      }
+
+      function openChatModal() {
+        const cutoff = Date.now() - 10 * 60 * 1000;
+        chatLogs = chatLogs.filter(m => m.ts >= cutoff);
+        openModal('💬 戰地喊話室（10 分鐘清除）', `
+          <div class="space-y-1.5 max-h-[45vh] overflow-y-auto no-scrollbar">${chatLogs.map((m, i) => `
+            <div class="p-2 rounded-xl bg-slate-800/70 flex justify-between items-center gap-2 text-xs">
+              <span><b class="text-sky-300">${escapeHtml(m.author)}</b>：${m.reports >= 3 ? '<i class="text-slate-400">此訊息已被檢舉隱藏</i>' : escapeHtml(m.text)}</span>
+              <button data-rep="${i}" class="text-[10px] text-rose-300">檢舉</button>
+            </div>`).join('')}
+          </div>
+          <div class="flex gap-2 mt-2"><input id="chatInput" maxlength="60" placeholder="輸入戰地喊話…" class="flex-1 px-3 py-2 rounded-xl bg-slate-900 border border-slate-700 text-xs" /><button id="chatSend" class="px-4 py-2 rounded-xl bg-sky-500 text-white font-black text-xs">發送</button></div>
+        `);
+        document.getElementById('chatSend').addEventListener('click', () => {
+          const txt = document.getElementById('chatInput').value.trim(); if (!txt) return;
+          chatLogs.push({ author: FACTION_MAP.get(state.factionId)?.name || '玩家', text: txt, reports: 0, ts: Date.now() });
+          addDailyStat('chat', 1); openChatModal();
+        });
+        document.querySelectorAll('[data-rep]').forEach(b => b.addEventListener('click', () => {
+          chatLogs[Number(b.dataset.rep)].reports++; openChatModal();
+        }));
+      }
+
+      // 賽季 1 小時倒數
+      setInterval(() => {
+        const rem = SEASON_DURATION_MS - (Date.now() % SEASON_DURATION_MS);
+        const mm = String(Math.floor(rem / 60000)).padStart(2, '0');
+        const ss = String(Math.floor((rem % 60000) / 1000)).padStart(2, '0');
+        document.getElementById('seasonTimer').textContent = `${mm}:${ss}`;
+        window.__twState = state;
+      }, 1000);
+
+      // 按鈕綁定
+      document.getElementById('btnAction').addEventListener('click', hitSelected);
+      document.getElementById('btnZoomIn').addEventListener('click', () => { cam.targetZoom = Math.min(8, cam.targetZoom * 1.35); });
+      document.getElementById('btnZoomOut').addEventListener('click', () => { cam.targetZoom = Math.max(0.3, cam.targetZoom * 0.75); });
+      document.getElementById('btnFitAll').addEventListener('click', fitAll);
+      document.getElementById('btnGoHome').addEventListener('click', goHome);
+      document.getElementById('btnDailyLogin').addEventListener('click', openDailyLoginModal);
+      document.getElementById('btnPass').addEventListener('click', openPassModal);
+      document.getElementById('btnSouvenir').addEventListener('click', openSouvenirModal);
+      document.getElementById('btnVersionPill').addEventListener('click', openChangelogModal);
+      document.getElementById('btnIgMobile').addEventListener('click', () => openModal('📸 官方社群與作者', `<div class="text-center space-y-3"><div class="text-sm font-black text-amber-300">作者：CT-17</div><a href="https://www.instagram.com/" target="_blank" rel="noopener noreferrer" class="inline-block px-5 py-2.5 rounded-xl bg-gradient-to-r from-pink-500 to-amber-500 text-white font-black text-xs">前往官方 IG</a></div>`));
+      const closeMenu = () => document.getElementById('menuDrawer').classList.add('translate-x-full');
+      document.getElementById('btnMenu').addEventListener('click', () => document.getElementById('menuDrawer').classList.remove('translate-x-full'));
+      document.getElementById('btnCloseMenu').addEventListener('click', closeMenu);
+      document.getElementById('mFaction').addEventListener('click', () => { closeMenu(); openFactionModal(true); });
+      document.getElementById('mServer').addEventListener('click', () => { closeMenu(); openServerModal(); });
+      document.getElementById('mDaily').addEventListener('click', () => { closeMenu(); openDailyLoginModal(); });
+      document.getElementById('mPass').addEventListener('click', () => { closeMenu(); openPassModal(); });
+      document.getElementById('mSouvenir').addEventListener('click', () => { closeMenu(); openSouvenirModal(); });
+      document.getElementById('mSave').addEventListener('click', () => { closeMenu(); openSaveTransferModal(); });
+      document.getElementById('mRedeem').addEventListener('click', () => { closeMenu(); openRedeemModal(); });
+      document.getElementById('mChangelog').addEventListener('click', () => { closeMenu(); openChangelogModal(); });
+      document.getElementById('mAch').addEventListener('click', () => { closeMenu(); openModal('🏅 成就系統（20 種）', ACHIEVEMENTS.map(a => `<div class="p-2 rounded-xl bg-slate-800/70 text-xs"><b>${a.name}</b> — <span class="text-slate-400">${a.desc}</span></div>`).join('')); });
+      document.getElementById('mChat').addEventListener('click', () => { closeMenu(); openChatModal(); });
+      document.getElementById('mDev').addEventListener('click', () => {
+        closeMenu();
+        if (!state.devMode) return openRedeemModal();
+        openModal('🛠️ 開發人員控制台', `<button id="devPlus" class="w-full py-2 rounded-xl bg-amber-500 text-slate-950 font-black text-xs">切換強化版 (${PLUS_VERSION})</button>`);
+        document.getElementById('devPlus').addEventListener('click', () => { state.plusMode = !state.plusMode; saveState(); updateHUD(); showToast('已切換強化版狀態'); });
+      });
+      document.getElementById('btnCancelFaction').addEventListener('click', () => document.getElementById('factionModal').classList.add('hidden'));
+      window.addEventListener('resize', resizeCanvas);
+
+      window.onload = () => {
+        resizeCanvas();
+        initSyncChannel();
+        updateHUD();
+        updateSelectedUI();
+        loadRealTaiwanMap();
+        if (!state.factionId) openFactionModal(false);
+        requestAnimationFrame(render);
+      };
+    })();
+  </script>
+</body>
+</html>
